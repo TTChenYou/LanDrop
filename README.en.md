@@ -20,6 +20,13 @@ LanDrop sends photos, files and text directly between Windows, Android and iOS d
 - Inbox grouped by device and transfer, with an album view for photos
 - Windows: drop files or folders into the window, keep running in the tray, choose the inbox folder, show files in their folder
 
+## Download
+
+Get the latest version from the [Releases](https://github.com/TTChenYou/LanDrop/releases/latest) page:
+
+- Windows: `LanDrop-Portable-<version>.exe` is a single file that starts with a double-click. Alternatively, unpack `LanDrop-Windows-x64-<version>.zip` and run `lan_drop.exe`.
+- Android: `LanDrop-Android-<version>.apk` needs Android 7.0 or later. Files named `test-signed` carry a test signature.
+
 ## Using LanDrop
 
 ### Two devices with the app

@@ -20,6 +20,13 @@
 - 收件箱按设备和发送批次分组，多图以相册网格显示
 - Windows：把文件或文件夹拖进窗口发送、最小化到系统托盘、更改接收目录、打开所在文件夹
 
+## 下载
+
+在 [Releases](https://github.com/TTChenYou/LanDrop/releases/latest) 页面下载最新版：
+
+- Windows：`LanDrop-Portable-<版本>.exe`，单个文件，双击即可运行。也可以下载 `LanDrop-Windows-x64-<版本>.zip`，解压后运行 `lan_drop.exe`。
+- 安卓：`LanDrop-Android-<版本>.apk`，需要 Android 7.0 或更高版本。文件名带 `test-signed` 的是测试签名版。
+
 ## 使用方法
 
 ### 两台装了 LanDrop 的设备

@@ -20,6 +20,13 @@
 - 收件匣依裝置和傳送批次分組，多張圖片以相簿網格顯示
 - Windows：把檔案或資料夾拖進視窗傳送、縮小到系統匣、變更接收資料夾、開啟所在資料夾
 
+## 下載
+
+在 [Releases](https://github.com/TTChenYou/LanDrop/releases/latest) 頁面下載最新版：
+
+- Windows：`LanDrop-Portable-<版本>.exe`，單一檔案，按兩下即可執行。也可以下載 `LanDrop-Windows-x64-<版本>.zip`，解壓縮後執行 `lan_drop.exe`。
+- Android：`LanDrop-Android-<版本>.apk`，需要 Android 7.0 或以上版本。檔名帶有 `test-signed` 的是測試簽章版。
+
 ## 使用方法
 
 ### 兩台裝了 LanDrop 的裝置

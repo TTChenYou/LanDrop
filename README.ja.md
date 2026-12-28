@@ -20,6 +20,13 @@
 - 受信箱はデバイスと転送ごとに整理し、複数の写真はアルバム形式で表示
 - Windows：ファイルやフォルダーのドラッグ、トレイへの格納、保存先の変更、フォルダーを開く操作
 
+## ダウンロード
+
+最新版は [Releases](https://github.com/TTChenYou/LanDrop/releases/latest) からダウンロードできます。
+
+- Windows：`LanDrop-Portable-<バージョン>.exe`。1 つのファイルだけで、ダブルクリックで起動します。`LanDrop-Windows-x64-<バージョン>.zip` を展開して `lan_drop.exe` を実行することもできます。
+- Android：`LanDrop-Android-<バージョン>.apk`。Android 7.0 以降が必要です。ファイル名に `test-signed` が付くものはテスト署名版です。
+
 ## 使い方
 
 ### アプリを入れた 2 台のデバイス

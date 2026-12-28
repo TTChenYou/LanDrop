@@ -20,6 +20,13 @@
 - 받은 항목을 기기와 전송별로 정리하고, 여러 사진은 앨범 형태로 표시
 - Windows: 파일이나 폴더를 창에 끌어다 놓기, 트레이로 최소화, 저장 위치 변경, 폴더 열기
 
+## 다운로드
+
+최신 버전은 [Releases](https://github.com/TTChenYou/LanDrop/releases/latest) 페이지에서 받을 수 있습니다.
+
+- Windows: `LanDrop-Portable-<버전>.exe`는 파일 하나로 되어 있으며 더블클릭하면 바로 실행됩니다. `LanDrop-Windows-x64-<버전>.zip`의 압축을 풀고 `lan_drop.exe`를 실행해도 됩니다.
+- Android: `LanDrop-Android-<버전>.apk`는 Android 7.0 이상이 필요합니다. 파일 이름에 `test-signed`가 있으면 테스트 서명 버전입니다.
+
 ## 사용 방법
 
 ### 앱을 설치한 두 기기

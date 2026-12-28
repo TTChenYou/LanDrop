@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lan_drop/src/app_info.dart';
 import 'package:lan_drop/src/services/transfer_server.dart';
 import 'package:lan_drop/src/services/web_assets.dart';
 
@@ -53,13 +54,46 @@ void main() {
       allOf(contains("script-src 'self'"), isNot(contains('unsafe-inline'))),
     );
     final html = await utf8.decodeStream(page);
-    expect(html, contains('近传 LanDrop'));
-    for (final path in ['/web/app.js', '/web/style.css']) {
-      expect(html, contains(path));
-      expect((await get(path)).statusCode, HttpStatus.ok);
+    expect(html, contains('LanDrop'));
+    final links = RegExp('(?:src|href)="(/[^"]+)"').allMatches(html);
+    expect(links.length, greaterThanOrEqualTo(5));
+    for (final link in links) {
+      final response = await get(link[1]!);
+      expect(response.statusCode, HttpStatus.ok, reason: link[1]);
+      await response.drain<void>();
     }
     final script = await utf8.decodeStream(await get('/web/app.js'));
     expect(script, contains('/web/api/pair'));
+  });
+
+  test('offers the Android app without pairing', () async {
+    expect(await _readJson(await get('/web/api/android')), isEmpty);
+    expect((await get('/web/LanDrop.apk')).statusCode, HttpStatus.notFound);
+
+    server.androidApp = await computer.createFile(
+      'LanDrop-Android.apk',
+      text: '0123456789',
+    );
+    final offer = await _readJson(await get('/web/api/android'));
+    expect(offer, {
+      'url': '/web/LanDrop.apk',
+      'version': appVersion,
+      'size': 10,
+    });
+    final download = await get(offer['url']! as String);
+    expect(download.statusCode, HttpStatus.ok);
+    expect(
+      download.headers.contentType?.mimeType,
+      'application/vnd.android.package-archive',
+    );
+    expect(
+      download.headers.value('content-disposition'),
+      allOf(startsWith('attachment'), contains('LanDrop-$appVersion.apk')),
+    );
+    expect(await utf8.decodeStream(download), '0123456789');
+    final rest = await get(offer['url']! as String, range: 'bytes=6-');
+    expect(rest.statusCode, HttpStatus.partialContent);
+    expect(await utf8.decodeStream(rest), '6789');
   });
 
   test('pairs with the QR key and transfers text both ways', () async {

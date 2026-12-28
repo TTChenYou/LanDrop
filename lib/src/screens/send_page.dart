@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../controller/lan_drop_controller.dart';
+import '../l10n/l10n.dart';
 import '../models/device_endpoint.dart';
 import '../services/network_constants.dart';
 import '../widgets/common.dart';
@@ -28,18 +29,19 @@ class SendPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final peers = controller.sendableDevices;
+    final l10n = context.l10n;
     return PageFrame(
-      title: '发送',
-      subtitle: '图片、文件和文字都只经过当前局域网',
+      title: l10n.navSend,
+      subtitle: l10n.sendSubtitle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TransferPanel(controller: controller),
           if (peers.isEmpty)
-            const EmptyCard(
+            EmptyCard(
               icon: Icons.link_off,
-              title: '还没有可发送的设备',
-              message: '先到“设备”页输入对方显示的四位 code。',
+              title: l10n.noTargetTitle,
+              message: l10n.noTargetMessage,
             )
           else
             ..._form(context, peers),
@@ -52,48 +54,52 @@ class SendPage extends StatelessWidget {
     final target =
         peers.where((peer) => peer.id == targetId).firstOrNull ?? peers.first;
     final enabled = target.isOnline;
+    final l10n = context.l10n;
     return [
       DropdownButtonFormField<String>(
         // The field keeps its own state, so it needs a new key to follow a
         // target that was chosen on another page.
         key: ValueKey(target.id),
         initialValue: target.id,
-        decoration: const InputDecoration(
-          labelText: '发送到',
-          prefixIcon: Icon(Icons.devices),
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: l10n.sendTo,
+          prefixIcon: Icon(platformIcon(target.platform)),
         ),
         items: [
           for (final peer in peers)
             DropdownMenuItem(
               value: peer.id,
-              child: Text('${peer.name}${peer.isOnline ? '' : '（离线）'}'),
+              child: Text(
+                peer.isOnline ? peer.name : l10n.offlineName(peer.name),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
         ],
         onChanged: onTargetChanged,
       ),
       const SizedBox(height: 16),
       SectionCard(
-        title: '发送图片或文件',
+        title: l10n.sendFilesTitle,
+        icon: Icons.photo_library_outlined,
         children: [
           Text(
-            Platform.isWindows
-                ? '支持多选，单个文件最大 4 GB。也可以直接把文件或文件夹拖进窗口。'
-                : '支持多选，单个文件最大 4 GB。',
+            Platform.isWindows ? l10n.sendFilesHintDesktop : l10n.sendFilesHint,
           ),
           const SizedBox(height: 16),
           Wrap(
             spacing: 12,
             runSpacing: 12,
             children: [
-              FilledButton.tonalIcon(
+              FilledButton.icon(
                 onPressed: enabled ? () => _pickImages(context, target) : null,
-                icon: const Icon(Icons.photo_library_outlined),
-                label: Text(Platform.isWindows ? '选择图片' : '从相册多选'),
+                icon: const Icon(Icons.add_photo_alternate_outlined),
+                label: Text(l10n.pickImages),
               ),
               OutlinedButton.icon(
                 onPressed: enabled ? () => _pickFiles(context, target) : null,
                 icon: const Icon(Icons.attach_file),
-                label: const Text('选择文件'),
+                label: Text(l10n.pickFiles),
               ),
             ],
           ),
@@ -101,15 +107,16 @@ class SendPage extends StatelessWidget {
       ),
       const SizedBox(height: 16),
       SectionCard(
-        title: '发送文字',
+        title: l10n.sendText,
+        icon: Icons.notes,
         children: [
           TextField(
             controller: draft,
             minLines: 4,
             maxLines: 10,
             maxLength: NetworkConstants.maximumTextCharacters,
-            decoration: const InputDecoration(
-              hintText: '输入或粘贴文字、链接、代码片段…',
+            decoration: InputDecoration(
+              hintText: l10n.sendTextHint,
               alignLabelWithHint: true,
             ),
           ),
@@ -121,7 +128,7 @@ class SendPage extends StatelessWidget {
                   ? () => _sendText(context, target)
                   : null,
               icon: const Icon(Icons.send),
-              label: const Text('发送文字'),
+              label: Text(l10n.sendText),
             ),
           ),
         ],

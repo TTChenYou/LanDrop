@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -33,8 +34,13 @@ internal static class Program
             {
                 if (ActivateRunningApplication()) return 0;
                 MessageBox.Show(
-                    "LanDrop 已经在运行，请查看窗口或右下角系统托盘。",
-                    "近传 LanDrop",
+                    Translate(
+                        "LanDrop 已经在运行，请查看窗口或右下角系统托盘。",
+                        "LanDrop 已在執行，請查看視窗或右下角系統匣。",
+                        "LanDrop はすでに起動しています。ウィンドウまたは右下の通知領域をご確認ください。",
+                        "LanDrop is already running. Look for its window or the icon in the system tray.",
+                        "LanDrop이 이미 실행 중입니다. 창이나 오른쪽 아래 시스템 트레이를 확인하세요."),
+                    "LanDrop",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
                 return 0;
@@ -68,7 +74,7 @@ internal static class Program
                 {
                     if (process == null)
                     {
-                        throw new InvalidOperationException("无法启动 LanDrop。");
+                        throw new InvalidOperationException(ExecutableName);
                     }
                     process.WaitForExit();
                     return process.ExitCode;
@@ -77,12 +83,40 @@ internal static class Program
             catch (Exception error)
             {
                 MessageBox.Show(
-                    "LanDrop 启动失败。\r\n\r\n" + error.Message,
-                    "近传 LanDrop",
+                    Translate(
+                        "LanDrop 启动失败。",
+                        "LanDrop 啟動失敗。",
+                        "LanDrop を起動できませんでした。",
+                        "LanDrop could not be started.",
+                        "LanDrop을 시작하지 못했습니다.") + "\r\n\r\n" + error.Message,
+                    "LanDrop",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
                 return 1;
             }
+        }
+    }
+
+    // Picks the text for the display language of Windows.
+    private static string Translate(
+        string simplifiedChinese,
+        string traditionalChinese,
+        string japanese,
+        string english,
+        string korean)
+    {
+        CultureInfo culture = CultureInfo.CurrentUICulture;
+        switch (culture.TwoLetterISOLanguageName)
+        {
+            case "zh":
+                for (CultureInfo item = culture; item.Name.Length > 0; item = item.Parent)
+                {
+                    if (item.Name == "zh-Hant") return traditionalChinese;
+                }
+                return simplifiedChinese;
+            case "ja": return japanese;
+            case "ko": return korean;
+            default: return english;
         }
     }
 
@@ -136,7 +170,7 @@ internal static class Program
             {
                 if (payload == null)
                 {
-                    throw new InvalidDataException("安装包中缺少应用数据。");
+                    throw new InvalidDataException("The application data is missing.");
                 }
                 using (var archive = new ZipArchive(payload, ZipArchiveMode.Read, false))
                 {
@@ -153,7 +187,7 @@ internal static class Program
                             safeRoot,
                             StringComparison.OrdinalIgnoreCase))
                         {
-                            throw new InvalidDataException("安装包包含不安全的路径。");
+                            throw new InvalidDataException("The application data contains an unsafe path.");
                         }
 
                         if (String.IsNullOrEmpty(entry.Name))
@@ -177,7 +211,7 @@ internal static class Program
 
             if (!File.Exists(Path.Combine(temporaryRoot, ExecutableName)))
             {
-                throw new InvalidDataException("解压后的应用不完整。");
+                throw new InvalidDataException("The application data is incomplete.");
             }
             if (Directory.Exists(versionRoot))
             {

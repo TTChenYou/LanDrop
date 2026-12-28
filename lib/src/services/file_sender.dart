@@ -12,6 +12,7 @@ import '../models/transfer_task.dart';
 import '../utils/cancel_token.dart';
 import '../utils/friendly_error.dart';
 import '../utils/security.dart';
+import '../utils/user_error.dart';
 import 'network_constants.dart';
 import 'transfer_client.dart';
 import 'transfer_tracker.dart';
@@ -22,15 +23,14 @@ class SendSummary {
     required this.sent,
     required this.failed,
     required this.cancelled,
-    this.error,
+    this.firstError,
   });
 
   final int sent;
   final int failed;
   final int cancelled;
 
-  /// First failure, already phrased for the user.
-  final String? error;
+  final Object? firstError;
 }
 
 /// Queues outgoing files. Batches to one device run one after another, batches
@@ -94,7 +94,7 @@ class FileSender {
       sent: results.fold(0, (total, item) => total + item.sent),
       failed: results.fold(0, (total, item) => total + item.failed),
       cancelled: results.fold(0, (total, item) => total + item.cancelled),
-      error: results.map((item) => item.error).nonNulls.firstOrNull,
+      firstError: results.map((item) => item.firstError).nonNulls.firstOrNull,
     );
   }
 
@@ -114,12 +114,11 @@ class FileSender {
   Future<SendSummary> _runBatch(String peerId, List<TransferTask> tasks) async {
     var sent = 0;
     var cancelled = 0;
-    final errors = <String>[];
+    final errors = <Object>[];
 
     void fail(TransferTask task, Object error) {
-      final message = friendlyError(error);
-      errors.add(message);
-      _tracker.fail(task, message);
+      errors.add(error);
+      _tracker.fail(task, error);
     }
 
     // Check the files first so that one missing file is reported on its own.
@@ -178,7 +177,7 @@ class FileSender {
       sent: sent,
       failed: errors.length,
       cancelled: cancelled,
-      error: errors.firstOrNull,
+      firstError: errors.firstOrNull,
     );
   }
 
@@ -229,16 +228,17 @@ class FileSender {
   /// The endpoint is looked up for every file: the system file picker can put a
   /// phone in the background long enough for the peer to change its address.
   DeviceEndpoint _currentEndpoint(String peerId) =>
-      _endpointFor(peerId) ?? (throw StateError('设备不在线，请确认对方已打开 LanDrop'));
+      _endpointFor(peerId) ??
+      (throw UserError((l10n) => l10n.errorPeerOffline));
 
   Future<int> _checkedLength(String filePath) async {
     final file = File(filePath);
     if (!await file.exists()) {
-      throw const FormatException('文件不存在或不是普通文件');
+      throw UserError((l10n) => l10n.errorNotAFile);
     }
     final length = await file.length();
     if (length > NetworkConstants.maximumFileBytes) {
-      throw const FormatException('单个文件不能超过 4 GB');
+      throw UserError((l10n) => l10n.errorFileTooLarge);
     }
     return length;
   }

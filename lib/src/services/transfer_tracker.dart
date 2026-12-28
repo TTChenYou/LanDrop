@@ -78,10 +78,10 @@ class TransferTracker extends ChangeNotifier {
     _notifyTimer ??= Timer(notifyInterval, _notifyNow);
   }
 
-  void fail(TransferTask task, String message) {
+  void fail(TransferTask task, Object error) {
     task
       ..state = TransferTaskState.failed
-      ..error = message
+      ..error = error
       ..bytesPerSecond = 0;
     _samples.remove(task.id);
     _notifyNow();

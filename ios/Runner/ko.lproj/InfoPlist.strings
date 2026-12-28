@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "LanDrop";
+"NSLocalNetworkUsageDescription" = "같은 로컬 네트워크의 기기를 찾아 사진, 파일, 텍스트를 직접 전송하는 데 사용합니다.";
+"NSPhotoLibraryUsageDescription" = "다른 기기로 보낼 사진을 선택하는 데 사용합니다.";

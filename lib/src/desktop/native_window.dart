@@ -2,7 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Link to `windows/runner`: files dragged onto the window, a second launch of
-/// the program that wants this window to come forward, and the tray icon check.
+/// the program that wants this window to come forward, the tray icon check and
+/// the colour of the title bar.
 class NativeWindow {
   NativeWindow() {
     _channel.setMethodCallHandler(_handle);
@@ -18,6 +19,10 @@ class NativeWindow {
   /// Also true when Windows keeps the icon in the "^" overflow menu.
   Future<bool> hasTrayIcon() async =>
       await _channel.invokeMethod<bool>('hasTrayIcon') ?? false;
+
+  /// window_manager can only do this while Windows itself is in dark mode.
+  Future<void> setDarkTitleBar(bool dark) =>
+      _channel.invokeMethod('setDarkTitleBar', dark);
 
   Future<void> _handle(MethodCall call) async {
     switch (call.method) {

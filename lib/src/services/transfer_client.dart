@@ -10,6 +10,7 @@ import '../models/local_identity.dart';
 import '../models/pair_record.dart';
 import '../utils/cancel_token.dart';
 import '../utils/security.dart';
+import '../utils/user_error.dart';
 import 'network_constants.dart';
 
 class PairResult {
@@ -237,7 +238,7 @@ class TransferClient {
   };
 
   String _requireToken(PairRecord pair) =>
-      pair.outgoingToken ?? (throw StateError('尚未验证对方设备'));
+      pair.outgoingToken ?? (throw UserError((l10n) => l10n.errorNeedCode));
 
   Future<Map<String, Object?>> _readResponse(
     HttpClientResponse response,
@@ -247,7 +248,7 @@ class TransferClient {
     await for (final chunk in response) {
       bytes.addAll(chunk);
       if (bytes.length > maximumResponseBytes) {
-        throw const FormatException('设备返回的数据过大');
+        throw UserError((l10n) => l10n.errorBadResponse);
       }
     }
     final succeeded = response.statusCode >= 200 && response.statusCode < 300;
@@ -256,7 +257,7 @@ class TransferClient {
       try {
         json = Map<String, Object?>.from(jsonDecode(utf8.decode(bytes)) as Map);
       } on Object {
-        if (succeeded) throw const FormatException('设备返回了无法识别的数据');
+        if (succeeded) throw UserError((l10n) => l10n.errorBadResponse);
       }
     }
     if (!succeeded) {

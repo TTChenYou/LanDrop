@@ -22,22 +22,29 @@ trap cleanup EXIT
     .
 )
 
+generated=""
 for platform in android ios windows; do
   if [[ -d "$project_root/$platform" ]]; then
     echo "保留已有目录：$project_root/$platform"
   else
     cp -R "$temp_root/$platform" "$project_root/$platform"
+    generated="$generated $platform"
   fi
 done
 
-cp "$project_root/platform_overrides/android/AndroidManifest.xml" \
-  "$project_root/android/app/src/main/AndroidManifest.xml"
-cp "$project_root/platform_overrides/ios/Info.plist" \
-  "$project_root/ios/Runner/Info.plist"
-cp "$project_root/platform_overrides/ios/DebugProfile.entitlements" \
-  "$project_root/ios/Runner/DebugProfile.entitlements"
-cp "$project_root/platform_overrides/ios/Release.entitlements" \
-  "$project_root/ios/Runner/Release.entitlements"
+# Existing projects already contain these settings and more.
+if [[ "$generated" == *android* ]]; then
+  cp "$project_root/platform_overrides/android/AndroidManifest.xml" \
+    "$project_root/android/app/src/main/AndroidManifest.xml"
+fi
+if [[ "$generated" == *ios* ]]; then
+  cp "$project_root/platform_overrides/ios/Info.plist" \
+    "$project_root/ios/Runner/Info.plist"
+  cp "$project_root/platform_overrides/ios/DebugProfile.entitlements" \
+    "$project_root/ios/Runner/DebugProfile.entitlements"
+  cp "$project_root/platform_overrides/ios/Release.entitlements" \
+    "$project_root/ios/Runner/Release.entitlements"
+fi
 
 xcode_project="$project_root/ios/Runner.xcodeproj/project.pbxproj"
 if ! grep -q 'CODE_SIGN_ENTITLEMENTS = Runner/Release.entitlements;' "$xcode_project"; then

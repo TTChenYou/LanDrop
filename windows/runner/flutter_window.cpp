@@ -4,8 +4,16 @@
 #include <shellapi.h>
 
 #include <optional>
+#include <variant>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+// Marks the main window, whose title depends on the language.
+constexpr wchar_t kMainWindowProperty[] = L"LanDrop.MainWindow";
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project,
                              bool start_hidden)
@@ -23,10 +31,22 @@ UINT FlutterWindow::ActivateMessage() {
   return message;
 }
 
+HWND FlutterWindow::FindRunning() {
+  HWND window = nullptr;
+  while ((window = ::FindWindowExW(nullptr, window, kWindowClassName,
+                                   nullptr)) != nullptr) {
+    if (::GetPropW(window, kMainWindowProperty)) {
+      return window;
+    }
+  }
+  return nullptr;
+}
+
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
   }
+  ::SetPropW(GetHandle(), kMainWindowProperty, GetHandle());
 
   RECT frame = GetClientArea();
 
@@ -47,6 +67,15 @@ bool FlutterWindow::OnCreate() {
   channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     if (call.method_name() == "hasTrayIcon") {
       result->Success(flutter::EncodableValue(HasTrayIcon()));
+    } else if (call.method_name() == "setDarkTitleBar") {
+      const bool* dark =
+          call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
+      if (!dark) {
+        result->Error("invalid_argument");
+        return;
+      }
+      SetDarkTitleBar(GetHandle(), *dark);
+      result->Success();
     } else {
       result->NotImplemented();
     }
@@ -82,6 +111,9 @@ bool FlutterWindow::HasTrayIcon() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (GetHandle()) {
+    ::RemovePropW(GetHandle(), kMainWindowProperty);
+  }
   if (drop_target_) {
     drop_target_->Unregister();
     drop_target_ = nullptr;

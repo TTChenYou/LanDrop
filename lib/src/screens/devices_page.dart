@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../controller/lan_drop_controller.dart';
+import '../l10n/l10n.dart';
 import '../models/device_endpoint.dart';
 import '../models/pair_record.dart';
+import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 import '../widgets/feedback.dart';
@@ -21,49 +23,41 @@ class DevicesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final devices = controller.devices;
+    final warnings = controller.discoveryWarnings;
     return PageFrame(
-      title: '附近设备',
-      subtitle: '两端保持应用打开，并连接同一个 Wi‑Fi 或局域网',
+      title: l10n.nearbyDevices,
+      subtitle: l10n.devicesSubtitle,
       action: OutlinedButton.icon(
         onPressed: controller.busy ? null : () => _connectByAddress(context),
         icon: const Icon(Icons.add_link),
-        label: const Text('输入 IP'),
+        label: Text(l10n.enterIp),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _PairCodeCard(controller: controller),
-          const SizedBox(height: 12),
-          _WebPortalCard(controller: controller),
-          if (controller.discoveryWarning case final warning?) ...[
-            const SizedBox(height: 12),
-            MaterialBanner(
-              content: Text('部分自动发现方式不可用，仍可扫码或输入 IP。\n$warning'),
-              leading: const Icon(Icons.wifi_off),
-              actions: [
-                TextButton(
-                  onPressed: controller.busy
-                      ? null
-                      : () => runGuarded(context, controller.restartDiscovery),
-                  child: const Text('重试'),
-                ),
-              ],
-            ),
+          _ConnectCards(controller: controller),
+          if (warnings.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            _DiscoveryWarning(controller: controller, warnings: warnings),
           ],
-          const SizedBox(height: 24),
-          Text('设备', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 26),
+          Text(
+            l10n.devicesHeading,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
           const SizedBox(height: 12),
           if (devices.isEmpty)
-            const EmptyCard(
+            EmptyCard(
               icon: Icons.radar,
-              title: '正在寻找设备',
-              message: '请在另一台设备打开 LanDrop。若仍未出现，请尝试输入对方 IP。',
+              title: l10n.searchingTitle,
+              message: l10n.searchingMessage,
             )
           else
             for (final device in devices)
               Padding(
-                padding: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.only(bottom: 10),
                 child: _DeviceCard(
                   device: device,
                   pair: controller.pairFor(device.id),
@@ -78,14 +72,15 @@ class DevicesPage extends StatelessWidget {
   }
 
   Future<void> _enterCode(BuildContext context, DeviceEndpoint peer) async {
+    final l10n = context.l10n;
     final code = await showDialog<String>(
       context: context,
       builder: (_) => _InputDialog(
-        title: '验证 ${peer.name}',
-        description: '输入对方屏幕上显示的四位 code。',
-        label: '四位 code',
+        title: l10n.verifyTitle(peer.name),
+        description: l10n.verifyMessage,
+        label: l10n.codeLabel,
         icon: Icons.pin,
-        action: '验证',
+        action: l10n.verifyAction,
         maxLength: 4,
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -97,21 +92,84 @@ class DevicesPage extends StatelessWidget {
   }
 
   Future<void> _connectByAddress(BuildContext context) async {
+    final l10n = context.l10n;
     final host = await showDialog<String>(
       context: context,
       builder: (_) => _InputDialog(
-        title: '输入设备 IP',
-        description: '在对方“设置”页查看 IP 和端口。端口为 40442 时可以省略。',
-        label: 'IP 地址',
-        hint: '例如 192.168.1.25',
+        title: l10n.ipDialogTitle,
+        description: l10n.ipDialogMessage,
+        label: l10n.ipLabel,
+        hint: l10n.ipHint,
         icon: Icons.lan_outlined,
-        action: '连接',
+        action: l10n.connect,
         keyboardType: TextInputType.url,
         isValid: (value) => value.trim().isNotEmpty,
       ),
     );
     if (host == null || !context.mounted) return;
     await runGuarded(context, () => controller.addManualHost(host));
+  }
+}
+
+/// The two ways to connect: the code for apps, the QR code for browsers.
+class _ConnectCards extends StatelessWidget {
+  const _ConnectCards({required this.controller});
+
+  final LanDropController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final code = _PairCodeCard(controller: controller);
+    final web = _WebPortalCard(controller: controller);
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.maxWidth < 720
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 14,
+              children: [code, web],
+            )
+          : IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 14,
+                children: [
+                  Expanded(flex: 3, child: code),
+                  Expanded(flex: 2, child: web),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _DiscoveryWarning extends StatelessWidget {
+  const _DiscoveryWarning({required this.controller, required this.warnings});
+
+  final LanDropController controller;
+  final List<LocalizedText> warnings;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final detail = warnings.map((warning) => warning(l10n)).join('\n');
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        child: Row(
+          spacing: 12,
+          children: [
+            Icon(Icons.wifi_off, color: Theme.of(context).colorScheme.error),
+            Expanded(child: Text(l10n.discoveryWarning(detail))),
+            TextButton(
+              onPressed: controller.busy
+                  ? null
+                  : () => runGuarded(context, controller.restartDiscovery),
+              child: Text(l10n.retry),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -185,7 +243,7 @@ class _InputDialogState extends State<_InputDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
+          child: Text(context.l10n.cancel),
         ),
         ListenableBuilder(
           listenable: _input,
@@ -199,6 +257,7 @@ class _InputDialogState extends State<_InputDialog> {
   }
 }
 
+/// The code other devices need, on the gradient of the app icon.
 class _PairCodeCard extends StatelessWidget {
   const _PairCodeCard({required this.controller});
 
@@ -206,79 +265,85 @@ class _PairCodeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final text = Theme.of(context).textTheme;
+    final palette = AppPalette.of(context);
+    final l10n = context.l10n;
     final locked = controller.isPairingLocked;
-    final digits = Semantics(
-      label: '本机 code ${controller.pairCode.split('').join(' ')}',
-      excludeSemantics: true,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+    return Container(
+      padding: const EdgeInsets.fromLTRB(22, 18, 12, 22),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [palette.heroStart, palette.heroEnd],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final character in controller.pairCode.split(''))
-            Container(
-              width: 46,
-              height: 58,
-              margin: const EdgeInsets.only(right: 8),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                character,
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: locked ? colors.outline : null,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l10n.pairCodeTitle,
+                  style: text.titleMedium?.copyWith(color: Colors.white),
                 ),
+              ),
+              IconButton(
+                tooltip: l10n.newCode,
+                color: Colors.white,
+                onPressed: controller.regeneratePairCode,
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Semantics(
+            label: l10n.pairCodeSemantics(
+              controller.pairCode.split('').join(' '),
+            ),
+            excludeSemantics: true,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                for (final digit in controller.pairCode.split(''))
+                  Container(
+                    width: 54,
+                    height: 64,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.13),
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.18),
+                      ),
+                    ),
+                    child: Text(
+                      digit,
+                      style: text.headlineMedium?.copyWith(
+                        fontSize: 32,
+                        color: Colors.white.withValues(alpha: locked ? 0.4 : 1),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: Text(
+              locked ? l10n.pairCodeLocked : l10n.pairCodeMessage,
+              style: TextStyle(
+                color: locked
+                    ? const Color(0xFFFFD9A8)
+                    : Colors.white.withValues(alpha: 0.86),
               ),
             ),
+          ),
         ],
-      ),
-    );
-    final description = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('本机配对 code', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 4),
-        Text(
-          locked ? '有设备多次输错，配对已暂停。换一个 code 即可恢复。' : '在对方设备输入此 code，允许对方向本机发送。',
-          style: locked ? TextStyle(color: colors.error) : null,
-        ),
-      ],
-    );
-    return Card(
-      color: colors.primaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: LayoutBuilder(
-          builder: (context, constraints) => constraints.maxWidth < 520
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    description,
-                    const SizedBox(height: 16),
-                    digits,
-                    const SizedBox(height: 8),
-                    TextButton.icon(
-                      onPressed: controller.regeneratePairCode,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('换一个 code'),
-                    ),
-                  ],
-                )
-              : Row(
-                  children: [
-                    Expanded(child: description),
-                    digits,
-                    IconButton(
-                      tooltip: '换一个 code',
-                      onPressed: controller.regeneratePairCode,
-                      icon: const Icon(Icons.refresh),
-                    ),
-                  ],
-                ),
-        ),
       ),
     );
   }
@@ -292,40 +357,51 @@ class _WebPortalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     final online = controller.onlineWebClients.length;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Row(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          spacing: 16,
           children: [
-            CircleAvatar(
-              radius: 25,
-              backgroundColor: theme.colorScheme.secondaryContainer,
-              child: const Icon(Icons.qr_code_2),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('扫码打开局域网页面', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 3),
-                  Text(
-                    online == 0
-                        ? 'iPhone 可直接用系统相机扫码，无需安装 IPA'
-                        : '$online 个浏览器正在连接，可双向传递资料',
-                    style: theme.textTheme.bodySmall,
+            Row(
+              spacing: 14,
+              children: [
+                const IconTile(icon: Icons.qr_code_2),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 3,
+                    children: [
+                      Text(
+                        l10n.webCardTitle,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      Text(
+                        online == 0
+                            ? l10n.webCardIdle
+                            : l10n.webCardOnline(online),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            FilledButton.tonalIcon(
-              onPressed: controller.localAddresses.isEmpty
-                  ? null
-                  : () => showWebPortalDialog(context, controller),
-              icon: const Icon(Icons.qr_code_scanner),
-              label: const Text('显示二维码'),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: controller.localAddresses.isEmpty
+                    ? null
+                    : () => showWebPortalDialog(context, controller),
+                icon: const Icon(Icons.qr_code_scanner),
+                label: Text(l10n.showQr),
+              ),
             ),
           ],
         ),
@@ -352,83 +428,103 @@ class _DeviceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final canSend = pair?.canSend == true;
-    final status = switch (pair) {
-      PairRecord(isMutual: true) => '双向已认证',
-      PairRecord(canSend: true) => '你已认证，可向对方发送',
-      PairRecord(peerCanSend: true) => '对方已认证，请验证对方',
-      _ => '尚未认证',
-    };
+    final colors = theme.colorScheme;
+    final l10n = context.l10n;
     final pairAction = device.isOnline && !busy ? onPair : null;
+    final details = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final icon = Semantics(
+      label: device.isOnline ? l10n.online : l10n.offline,
+      child: IconTile(
+        icon: platformIcon(device.platform),
+        badge: device.isOnline ? AppPalette.of(context).online : colors.outline,
+      ),
+    );
+    final description = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 2,
+      children: [
+        Text(
+          device.name,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleMedium,
+        ),
+        Text(
+          '${platformLabel(device.platform)} · ${pairStatus(pair, l10n)}',
+          style: details,
+        ),
+        Text(
+          device.isOnline ? device.address : l10n.lastSeenAt(device.address),
+          style: details,
+        ),
+      ],
+    );
+    final actions = [
+      if (pair?.canSend == true) ...[
+        FilledButton.icon(
+          onPressed: device.isOnline ? onSend : null,
+          icon: const Icon(Icons.send),
+          label: Text(l10n.send),
+        ),
+        IconButton(
+          tooltip: l10n.reenterCode,
+          onPressed: pairAction,
+          icon: const Icon(Icons.password),
+        ),
+      ] else
+        FilledButton.tonalIcon(
+          style: FilledButton.styleFrom(
+            backgroundColor: colors.primaryContainer,
+            foregroundColor: colors.onPrimaryContainer,
+          ),
+          onPressed: pairAction,
+          icon: const Icon(Icons.pin),
+          label: Text(l10n.enterCode),
+        ),
+    ];
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            CircleAvatar(
-              radius: 25,
-              child: Icon(platformIcon(device.platform)),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          device.name,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        Icons.circle,
-                        size: 9,
-                        color: device.isOnline ? Colors.green : Colors.grey,
-                        semanticLabel: device.isOnline ? '在线' : '离线',
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${platformLabel(device.platform)} · $status',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  Text(
-                    device.isOnline
-                        ? device.address
-                        : '离线 · 上次在 ${device.address}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+        child: LayoutBuilder(
+          builder: (context, constraints) => constraints.maxWidth < 440
+              // Long names and long button labels do not fit side by side.
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
+                  children: [
+                    Row(
+                      spacing: 16,
+                      children: [
+                        icon,
+                        Expanded(child: description),
+                      ],
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            if (canSend) ...[
-              FilledButton.icon(
-                onPressed: device.isOnline ? onSend : null,
-                icon: const Icon(Icons.send),
-                label: const Text('发送'),
-              ),
-              IconButton(
-                tooltip: '重新输入对方 code',
-                onPressed: pairAction,
-                icon: const Icon(Icons.password),
-              ),
-            ] else
-              FilledButton.tonalIcon(
-                onPressed: pairAction,
-                icon: const Icon(Icons.pin),
-                label: const Text('输入 code'),
-              ),
-          ],
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: actions,
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    icon,
+                    const SizedBox(width: 16),
+                    Expanded(child: description),
+                    const SizedBox(width: 12),
+                    ...actions,
+                  ],
+                ),
         ),
       ),
     );
   }
 }
+
+/// Also used in the list of paired devices in the settings.
+String pairStatus(PairRecord? pair, AppLocalizations l10n) => switch (pair) {
+  PairRecord(isMutual: true) => l10n.pairMutual,
+  PairRecord(canSend: true) => l10n.pairCanSend,
+  PairRecord(peerCanSend: true) => l10n.pairPeerCanSend,
+  _ => l10n.pairNone,
+};

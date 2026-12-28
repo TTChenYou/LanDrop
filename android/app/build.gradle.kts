@@ -25,7 +25,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.landrop.lan_drop"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -33,6 +32,15 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    // Some plugins bring code for x86_64 even when Flutter is built for ARM only.
+    // Such an APK would start on x86_64 without its engine, so leave that out.
+    val targetPlatforms = findProperty("target-platform") as String?
+    if (targetPlatforms != null && !targetPlatforms.contains("android-x64")) {
+        packaging {
+            jniLibs.excludes += "lib/x86_64/**"
+        }
     }
 
     signingConfigs {

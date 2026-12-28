@@ -5,8 +5,10 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:nsd/nsd.dart';
 
+import '../l10n/l10n.dart';
 import '../models/device_endpoint.dart';
 import '../models/local_identity.dart';
+import '../utils/user_error.dart';
 import 'address_book.dart';
 import 'local_network.dart';
 import 'network_constants.dart';
@@ -39,8 +41,8 @@ class DiscoveryService {
 
   void Function(List<DeviceEndpoint> devices)? onDevicesChanged;
 
-  /// Set when only part of the discovery methods could be started.
-  String? warning;
+  /// Discovery methods that could not be started, with the reason.
+  List<LocalizedText> warnings = const [];
 
   List<DeviceEndpoint> get devices => _devices;
 
@@ -48,21 +50,20 @@ class DiscoveryService {
     await stop();
     _identity = identity;
     _httpPort = httpPort;
-    warning = null;
     _probeClient = HttpClient()
       ..connectionTimeout = const Duration(seconds: 2)
       ..idleTimeout = const Duration(seconds: 15);
-    final errors = <String>[];
+    final failures = <LocalizedText>[];
 
     try {
       await _startBroadcastDiscovery();
     } on Object catch (error) {
-      errors.add('UDP 广播不可用：$error');
+      failures.add((l10n) => l10n.discoveryBroadcastFailed('$error'));
     }
     try {
       _registration = await register(_localService());
     } on Object catch (error) {
-      errors.add('Bonjour 发布失败：$error');
+      failures.add((l10n) => l10n.discoveryPublishFailed('$error'));
     }
     try {
       _discovery = await startDiscovery(
@@ -72,14 +73,14 @@ class DiscoveryService {
       );
       _discovery!.addListener(_collectBonjourAddresses);
     } on Object catch (error) {
-      errors.add('Bonjour 搜索失败：$error');
+      failures.add((l10n) => l10n.discoverySearchFailed('$error'));
     }
+
+    warnings = failures;
 
     // Known addresses are still probed, so this runs even if all else failed.
     _refreshTimer = Timer.periodic(_interval, (_) => refreshNow());
     refreshNow();
-
-    if (errors.isNotEmpty) warning = errors.join('；');
   }
 
   Future<void> restart() async {
@@ -127,12 +128,12 @@ class DiscoveryService {
   @visibleForTesting
   static String normalizeAddress(String input) {
     final trimmed = input.trim();
-    if (trimmed.isEmpty) throw const FormatException('请输入 IP 地址');
+    if (trimmed.isEmpty) throw UserError((l10n) => l10n.errorIpEmpty);
     final uri = Uri.tryParse(
       trimmed.contains('://') ? trimmed : 'http://$trimmed',
     );
     if (uri == null || uri.host.isEmpty || uri.host.contains(' ')) {
-      throw const FormatException('IP 地址格式不正确');
+      throw UserError((l10n) => l10n.errorIpInvalid);
     }
     final port = uri.hasPort && uri.port != 0
         ? uri.port
@@ -244,28 +245,30 @@ class DiscoveryService {
 
   Future<DeviceEndpoint> _probe(String address) async {
     final client = _probeClient;
-    if (client == null) throw StateError('设备发现尚未启动');
+    if (client == null) {
+      throw UserError((l10n) => l10n.errorDiscoveryNotStarted);
+    }
     final request = await client.getUrl(Uri.parse('http://$address/v1/info'));
     final response = await request.close().timeout(const Duration(seconds: 3));
     if (response.statusCode != HttpStatus.ok) {
-      throw const FormatException('这不是 LanDrop 设备');
+      throw UserError((l10n) => l10n.errorNotLanDrop);
     }
     const maximumInfoBytes = 16 * 1024;
     final bytes = <int>[];
     await for (final chunk in response.timeout(const Duration(seconds: 3))) {
       bytes.addAll(chunk);
       if (bytes.length > maximumInfoBytes) {
-        throw const FormatException('这不是 LanDrop 设备');
+        throw UserError((l10n) => l10n.errorNotLanDrop);
       }
     }
     final Map<String, Object?> json;
     try {
       json = Map<String, Object?>.from(jsonDecode(utf8.decode(bytes)) as Map);
     } on Object {
-      throw const FormatException('这不是 LanDrop 设备');
+      throw UserError((l10n) => l10n.errorNotLanDrop);
     }
     if (json['id'] == _identity?.id) {
-      throw const FormatException('不能连接本机');
+      throw UserError((l10n) => l10n.errorSelf);
     }
     // Host names are replaced by the address that really answered, because the
     // identity check before a transfer is bound to it.
@@ -273,7 +276,7 @@ class DiscoveryService {
         response.connectionInfo?.remoteAddress.address ??
         Uri.parse('http://$address').host;
     return _parseEndpoint(json, host) ??
-        (throw const FormatException('这不是 LanDrop 设备'));
+        (throw UserError((l10n) => l10n.errorNotLanDrop));
   }
 
   // ---------------------------------------------------------------------------

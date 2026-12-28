@@ -6,7 +6,7 @@ class LocalAddress {
 
   static final _virtualName = RegExp(
     r'vethernet|virtual|vmware|vmnet|hyper-v|wsl|docker|\btap\b|tailscale|'
-    r'zerotier|wireguard|vpn|bluetooth|蓝牙|^(tun|utun|ppp|wg|br-|veth)',
+    r'zerotier|wireguard|vpn|bluetooth|蓝牙|藍牙|藍芽|^(tun|utun|ppp|wg|br-|veth)',
     caseSensitive: false,
   );
 

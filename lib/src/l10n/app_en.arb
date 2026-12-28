@@ -1,0 +1,611 @@
+{
+  "@@locale": "en",
+  "appName": "LanDrop",
+  "listSeparator": ", ",
+  "cancel": "Cancel",
+  "close": "Close",
+  "retry": "Retry",
+  "save": "Save",
+  "copy": "Copy",
+  "copied": "Copied",
+  "open": "Open",
+  "remove": "Remove",
+  "send": "Send",
+  "online": "Online",
+  "offline": "Offline",
+  "exitApp": "Exit",
+  "minimizeToTray": "Minimize to tray",
+  "newCode": "New code",
+  "startingUp": "Starting the local network service…",
+  "startupFailed": "Could not start",
+  "navDevices": "Devices",
+  "navSend": "Send",
+  "navInbox": "Inbox",
+  "navSettings": "Settings",
+  "onlineCount": "{count} online",
+  "@onlineCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "switchToLight": "Switch to light mode",
+  "switchToDark": "Switch to dark mode",
+  "noOnlineTarget": "No paired device is online. Pair a device first.",
+  "dropHint": "Drop the files to choose a device",
+  "dropDialogTitle": "{count, plural, one{Send 1 file ({size}) to} other{Send {count} files ({size}) to}}",
+  "@dropDialogTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "nearbyDevices": "Nearby devices",
+  "devicesSubtitle": "Keep LanDrop open on both devices and join the same Wi‑Fi or LAN",
+  "enterIp": "Enter IP",
+  "discoveryWarning": "Some ways of finding devices are unavailable. You can still scan the QR code or enter an IP address.\n{detail}",
+  "@discoveryWarning": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryBroadcastFailed": "UDP broadcast: {error}",
+  "@discoveryBroadcastFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryPublishFailed": "Bonjour registration: {error}",
+  "@discoveryPublishFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "discoverySearchFailed": "Bonjour search: {error}",
+  "@discoverySearchFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "devicesHeading": "Devices",
+  "searchingTitle": "Looking for devices",
+  "searchingMessage": "Open LanDrop on your other device. If it does not show up, enter its IP address.",
+  "verifyTitle": "Pair with {name}",
+  "@verifyTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "verifyMessage": "Enter the four-digit pairing code shown on the other device.",
+  "codeLabel": "Pairing code",
+  "verifyAction": "Pair",
+  "ipDialogTitle": "Enter device IP",
+  "ipDialogMessage": "You can find the IP and port in Settings on the other device. Leave out the port if it is 40442.",
+  "ipLabel": "IP address",
+  "ipHint": "For example 192.168.1.25",
+  "connect": "Connect",
+  "pairCodeSemantics": "Pairing code of this device: {code}",
+  "@pairCodeSemantics": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "pairCodeTitle": "Pairing code of this device",
+  "pairCodeMessage": "Enter it on the other device to let that device send to this one.",
+  "pairCodeLocked": "Too many wrong codes were entered, so pairing is paused. Get a new code to resume.",
+  "webCardTitle": "Open in a phone browser",
+  "webCardIdle": "Scan the QR code with the camera. Nothing to install.",
+  "webCardOnline": "{count, plural, one{1 browser connected} other{{count} browsers connected}}",
+  "@webCardOnline": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "showQr": "Show QR code",
+  "pairMutual": "Paired both ways",
+  "pairCanSend": "You can send to it",
+  "pairPeerCanSend": "It can send to you",
+  "pairNone": "Not paired",
+  "lastSeenAt": "Offline · last seen at {address}",
+  "@lastSeenAt": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "reenterCode": "Enter the code again",
+  "enterCode": "Enter code",
+  "sendSubtitle": "Photos, files and text never leave your local network",
+  "noTargetTitle": "No device to send to yet",
+  "noTargetMessage": "Go to Devices and enter the pairing code shown on the other device.",
+  "sendTo": "Send to",
+  "offlineName": "{name} (offline)",
+  "@offlineName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sendFilesTitle": "Photos or files",
+  "sendFilesHint": "Pick several at once, up to 4 GB each.",
+  "sendFilesHintDesktop": "Pick several at once, up to 4 GB each. You can also drag files or folders into this window.",
+  "pickImages": "Choose photos",
+  "pickFiles": "Choose files",
+  "sendText": "Send text",
+  "sendTextHint": "Type or paste text, links or code…",
+  "transfersTitle": "Transfers",
+  "moreFiles": "{count, plural, one{1 more file} other{{count} more files}}",
+  "@moreFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "retryFailed": "Retry {count} failed files",
+  "@retryFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cancelAll": "Cancel all",
+  "clear": "Clear",
+  "taskTo": "To {name}",
+  "@taskTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "taskFrom": "From {name}",
+  "@taskFrom": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "waiting": "Waiting",
+  "transferFailed": "Transfer failed",
+  "timeLeft": "{duration} left",
+  "@timeLeft": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "preparing": "Preparing…",
+  "transferring": "Transferring {name}",
+  "@transferring": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "filesLeft": "{count, plural, one{1 file left} other{{count} files left}}",
+  "@filesLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "durationSeconds": "{seconds} s",
+  "@durationSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "durationMinutes": "{minutes} min {seconds} s",
+  "@durationMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "durationHours": "{hours} h {minutes} min",
+  "@durationHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "inboxSubtitleEmpty": "Keeps the latest {count} items, grouped by device and transfer",
+  "@inboxSubtitleEmpty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "inboxSubtitle": "{count, plural, one{1 recent item} other{{count} recent items}}, grouped by device and transfer",
+  "@inboxSubtitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "inboxEmptyTitle": "Nothing here yet",
+  "inboxEmptyMessage": "Files and text you receive will show up here.",
+  "webPeerName": "Phone browser",
+  "groupTransfers": "{count, plural, one{1 transfer} other{{count} transfers}}",
+  "@groupTransfers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "groupItems": "{count, plural, one{1 item} other{{count} items}}",
+  "@groupItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "showEarlier": "{count, plural, one{Show 1 earlier transfer} other{Show {count} earlier transfers}}",
+  "@showEarlier": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "receivedCount": "{count, plural, one{Received 1 item} other{Received {count} items}}",
+  "@receivedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sentCount": "{count, plural, one{Sent 1 item} other{Sent {count} items}}",
+  "@sentCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "openFolder": "Show in folder",
+  "photo": "Photo",
+  "file": "File",
+  "fileGone": "File moved or deleted",
+  "openFile": "Open file",
+  "runProgramTitle": "Run this program?",
+  "runProgramMessage": "{file} is a program from {peer}. Open it only if you trust where it came from.",
+  "@runProgramMessage": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      },
+      "peer": {
+        "type": "String"
+      }
+    }
+  },
+  "photoCount": "{count, plural, one{1 photo} other{{count} photos}}",
+  "@photoCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsSubtitle": "Appearance, language, storage and paired devices",
+  "appearanceTitle": "Appearance and language",
+  "themeLabel": "Theme",
+  "themeSystem": "System",
+  "themeLight": "Light",
+  "themeDark": "Dark",
+  "languageLabel": "Language",
+  "languageSystem": "System language",
+  "thisDevice": "This device",
+  "deviceName": "Device name",
+  "localIp": "IP address",
+  "notConnected": "Not connected to a local network",
+  "port": "Port",
+  "portFallback": "{port} (the default port is in use, so add this port when you enter the IP)",
+  "@portFallback": {
+    "placeholders": {
+      "port": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxFolder": "Save to",
+  "restoreDefault": "Use default",
+  "changeInbox": "Change folder",
+  "chooseInboxTitle": "Choose where received files are saved",
+  "closeButtonTitle": "When the window is closed",
+  "closeAsk": "Ask every time",
+  "pairedDevices": "Paired devices",
+  "noPairs": "None yet",
+  "unpair": "Unpair",
+  "unpairTitle": "Unpair this device?",
+  "unpairMessage": "{name} will be removed. You will need its pairing code to connect again.",
+  "@unpairMessage": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "privacyTitle": "Privacy and network",
+  "privacyText": "Nothing is uploaded to the cloud. The pairing code is used once; after that, random tokens identify your devices, and the other device is checked again before each transfer. The traffic itself is not encrypted, so use LanDrop only on networks you trust.",
+  "clearHistory": "Clear history",
+  "clearHistoryTitle": "Clear the history?",
+  "clearHistoryMessage": "The list is cleared. Files you received are kept.",
+  "versionLabel": "Version {version} ({build})",
+  "@versionLabel": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "build": {
+        "type": "String"
+      }
+    }
+  },
+  "author": "Author",
+  "email": "Email",
+  "copyEmail": "Copy email address",
+  "emailCopied": "Email address copied",
+  "webDialogTitle": "Use a phone browser",
+  "noAddressTitle": "No local network address",
+  "noAddressMessage": "The QR code appears once you join a Wi‑Fi or wired network.",
+  "scanInstruction": "Connect the phone to the same Wi‑Fi, then scan this QR code with its camera to pair.",
+  "androidAppHint": "Android phones can also download the LanDrop app from that page.",
+  "computerIp": "IP address of this computer",
+  "computerIpHelp": "If the page does not open, pick the address on the same network as the phone",
+  "copyAddress": "Copy address",
+  "addressCopied": "Address copied",
+  "renewQr": "New QR code",
+  "webClientsTitle": "Connected browsers · {count}",
+  "@webClientsTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "webClientsEmpty": "Phones appear here after they scan the code.",
+  "shareTitle": "Share with the phone page",
+  "shareTextLabel": "Text to share",
+  "shareTextHint": "Shows up on the phone page by itself",
+  "shareText": "Share text",
+  "shareFiles": "Share files",
+  "stopSharing": "{count, plural, one{Stop sharing 1 item} other{Stop sharing {count} items}}",
+  "@stopSharing": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "trayTooltip": "LanDrop · local file transfer",
+  "trayShow": "Show LanDrop",
+  "trayFailed": "The tray icon could not be created. The window stays open so that you can still find the app.",
+  "closeTitle": "Close LanDrop?",
+  "closeActive": "{count, plural, one{1 file is still being transferred. Exiting will interrupt it.} other{{count} files are still being transferred. Exiting will interrupt them.}}",
+  "@closeActive": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "closeMessage": "In the tray, LanDrop keeps receiving files. The icon may be in the “^” menu at the bottom right. Exiting stops receiving.",
+  "closeMessageNoTray": "The system tray is unavailable right now. Exiting stops receiving files.",
+  "rememberChoice": "Remember my choice",
+  "rememberHint": "You can change it in Settings",
+  "inboxUnavailable": "{path} is not available. Files go to the default folder this time.",
+  "@inboxUnavailable": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "deviceNameSaved": "Device name saved",
+  "inboxChanged": "New files will be saved to {path}",
+  "@inboxChanged": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "deviceFound": "Found {name}",
+  "@deviceFound": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "discoveryRestarted": "Searching for nearby devices again",
+  "peerVerified": "Paired with {name}. You can send to it now.",
+  "@peerVerified": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "unpaired": "Device unpaired",
+  "textSentTo": "Text sent to {name}",
+  "@textSentTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sendFailed": "Sending failed: {reason}",
+  "@sendFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "sendPartlyFailed": "{sent} sent, {failed} failed: {reason}",
+  "@sendPartlyFailed": {
+    "placeholders": {
+      "sent": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "filesSentTo": "{count, plural, one{1 file sent to {name}} other{{count} files sent to {name}}}",
+  "@filesSentTo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "qrRenewed": "New QR code created. Phones that used the old one are signed out.",
+  "textShared": "Text shared with the phone page",
+  "filesShared": "{count, plural, one{1 file shared with the phone page} other{{count} files shared with the phone page}}",
+  "@filesShared": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "historyCleared": "History cleared. Received files were kept.",
+  "historyNotSaved": "A received item could not be added to the history",
+  "receivedText": "Text received from {name}",
+  "@receivedText": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "receivedFile": "Received {name}",
+  "@receivedFile": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pairingPaused": "Too many wrong pairing codes. Pairing is paused for 10 minutes; “New code” resumes it at once.",
+  "errorDeviceName": "The device name must have 1 to 40 characters",
+  "errorCodeFormat": "Enter the 4-digit code",
+  "errorIdentityMismatch": "This device is not the one that was found on the network",
+  "errorNeedCode": "Enter the pairing code of the other device first",
+  "errorTextEmpty": "Enter some text first",
+  "errorTextTooLong": "The text is too long",
+  "errorPeerOffline": "The device is offline. Make sure LanDrop is open on it.",
+  "errorNotAFile": "The file does not exist or is not a regular file",
+  "errorFileTooLarge": "Files can be up to 4 GB each",
+  "errorDiscoveryNotStarted": "The search for devices has not started yet",
+  "errorIpEmpty": "Enter an IP address",
+  "errorIpInvalid": "This is not a valid IP address",
+  "errorNotLanDrop": "There is no LanDrop at this address",
+  "errorSelf": "This is the address of this device",
+  "errorBadResponse": "The device sent an answer that LanDrop does not understand",
+  "errorPortsBusy": "Cannot use port {ports}. Another program may be using it ({reason}).",
+  "@errorPortsBusy": {
+    "placeholders": {
+      "ports": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "unknownReason": "unknown reason",
+  "errorNoApp": "No app can open this file",
+  "errorFolderMissing": "The folder of this file no longer exists",
+  "errorTooManyFiles": "You can send up to {count} files at once. Pack them into one archive first.",
+  "@errorTooManyFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "errorNothingToSend": "There are no files to send",
+  "errorPeerIdentity": "The identity of the other device could not be confirmed, so nothing was sent. Enter its pairing code again under Devices.",
+  "errorCancelled": "Transfer cancelled",
+  "errorStalled": "Transfer interrupted: the other device stopped responding",
+  "errorInterrupted": "Transfer interrupted: the other device disconnected or cancelled",
+  "errorTimeout": "Connection timed out. Make sure the other device is online.",
+  "errorUnreachable": "Cannot reach the device. Check that both are on the same network and that the firewall allows LanDrop.",
+  "errorWrongCode": "Wrong pairing code",
+  "errorTooManyAttempts": "Too many attempts. Try again in a minute.",
+  "errorPairingLocked": "The other device paused pairing after too many wrong codes. Tap “New code” on it.",
+  "errorQrExpired": "This QR code has expired. Scan it again.",
+  "errorUnauthorized": "The pairing is no longer valid. Enter the code of the other device again.",
+  "errorAddressMismatch": "This address does not belong to the other device, so nothing was sent",
+  "errorPeerStorageFull": "The other device is out of storage space",
+  "errorSelfPairing": "A device cannot be paired with itself",
+  "errorPeerCode": "The other device reported an error: {code}",
+  "@errorPeerCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "errorDiskFull": "This device is out of storage space",
+  "errorPathNotFound": "File or folder not found",
+  "errorAccessDenied": "No permission to access this file or folder",
+  "defaultWindowsName": "Windows PC",
+  "defaultAndroidName": "Android phone",
+  "defaultDeviceName": "My device"
+}

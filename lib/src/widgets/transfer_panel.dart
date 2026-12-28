@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../controller/lan_drop_controller.dart';
+import '../l10n/l10n.dart';
 import '../models/transfer_task.dart';
 import '../utils/format.dart';
+import '../utils/friendly_error.dart';
 import 'common.dart';
 
 /// Every running, waiting and failed file. Hidden while there is nothing.
@@ -15,6 +17,7 @@ class TransferPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return ListenableBuilder(
       listenable: controller.transfers,
       builder: (context, _) {
@@ -32,14 +35,15 @@ class TransferPanel extends StatelessWidget {
         return Padding(
           padding: const EdgeInsets.only(bottom: 16),
           child: SectionCard(
-            title: '传输任务',
+            title: l10n.transfersTitle,
+            icon: Icons.swap_horiz_rounded,
             children: [
               for (final task in sorted.take(_visibleTasks))
                 _TaskRow(controller: controller, task: task),
               if (hidden > 0)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Text('还有 $hidden 个文件'),
+                  child: Text(l10n.moreFiles(hidden)),
                 ),
               Wrap(
                 alignment: WrapAlignment.end,
@@ -49,14 +53,16 @@ class TransferPanel extends StatelessWidget {
                     TextButton.icon(
                       onPressed: () => controller.retryTransfers(failed),
                       icon: const Icon(Icons.refresh),
-                      label: Text('重试 ${failed.length} 个失败文件'),
+                      label: Text(l10n.retryFailed(failed.length)),
                     ),
                   if (tasks.length > 1)
                     TextButton.icon(
                       onPressed: controller.transfers.cancelAll,
                       icon: const Icon(Icons.close),
                       label: Text(
-                        controller.transfers.hasActive ? '全部取消' : '清除',
+                        controller.transfers.hasActive
+                            ? l10n.cancelAll
+                            : l10n.clear,
                       ),
                     ),
                 ],
@@ -77,17 +83,23 @@ class _TaskRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
     final failed = task.state == TransferTaskState.failed;
+    final color = failed
+        ? colors.error
+        : task.isOutgoing
+        ? colors.primary
+        : colors.secondary;
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(
         failed
             ? Icons.error_outline
             : task.isOutgoing
-            ? Icons.upload_file
-            : Icons.download,
-        color: failed ? theme.colorScheme.error : theme.colorScheme.primary,
+            ? Icons.arrow_upward_rounded
+            : Icons.arrow_downward_rounded,
+        color: color,
       ),
       title: Text(task.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Column(
@@ -95,10 +107,17 @@ class _TaskRow extends StatelessWidget {
         children: [
           if (task.state == TransferTaskState.running) ...[
             const SizedBox(height: 6),
-            LinearProgressIndicator(value: task.progress),
+            LinearProgressIndicator(
+              value: task.progress,
+              color: color,
+              minHeight: 6,
+            ),
             const SizedBox(height: 4),
           ],
-          Text(describeTask(task)),
+          Text(
+            _describeTask(task, l10n),
+            style: failed ? TextStyle(color: colors.error) : null,
+          ),
         ],
       ),
       trailing: Row(
@@ -106,12 +125,12 @@ class _TaskRow extends StatelessWidget {
         children: [
           if (failed)
             IconButton(
-              tooltip: '重试',
+              tooltip: l10n.retry,
               onPressed: () => controller.retryTransfers([task]),
               icon: const Icon(Icons.refresh),
             ),
           IconButton(
-            tooltip: failed ? '移除' : '取消',
+            tooltip: failed ? l10n.remove : l10n.cancel,
             onPressed: () => controller.transfers.cancel(task),
             icon: const Icon(Icons.close),
           ),
@@ -121,11 +140,16 @@ class _TaskRow extends StatelessWidget {
   }
 }
 
-String describeTask(TransferTask task) {
-  final peer = task.isOutgoing ? '发往 ${task.peerName}' : '来自 ${task.peerName}';
+String _describeTask(TransferTask task, AppLocalizations l10n) {
+  final peer = task.isOutgoing
+      ? l10n.taskTo(task.peerName)
+      : l10n.taskFrom(task.peerName);
   return switch (task.state) {
-    TransferTaskState.queued => '$peer · 等待中',
-    TransferTaskState.failed => task.error ?? '传输失败',
+    TransferTaskState.queued => '$peer · ${l10n.waiting}',
+    TransferTaskState.failed => switch (task.error) {
+      final error? => friendlyError(error, l10n),
+      null => l10n.transferFailed,
+    },
     TransferTaskState.running => [
       peer,
       task.total < 0
@@ -134,7 +158,7 @@ String describeTask(TransferTask task) {
       if (task.bytesPerSecond > 0)
         '${formatBytes(task.bytesPerSecond.round())}/s',
       if (task.remaining case final remaining?)
-        '剩余 ${formatDuration(remaining)}',
+        l10n.timeLeft(formatDuration(l10n, remaining)),
     ].join(' · '),
   };
 }
@@ -152,6 +176,7 @@ class TransferStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return ListenableBuilder(
       listenable: controller.transfers,
       builder: (context, _) {
@@ -165,7 +190,7 @@ class TransferStrip extends StatelessWidget {
           (sum, task) => sum + task.bytesPerSecond,
         );
         return Material(
-          color: Theme.of(context).colorScheme.secondaryContainer,
+          color: Theme.of(context).colorScheme.surfaceContainerLowest,
           child: InkWell(
             onTap: onTap,
             child: Column(
@@ -174,29 +199,34 @@ class TransferStrip extends StatelessWidget {
                 LinearProgressIndicator(
                   value: running.length == 1 ? running.single.progress : null,
                   minHeight: 3,
+                  borderRadius: BorderRadius.zero,
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 20,
-                    vertical: 10,
+                    vertical: 12,
                   ),
                   child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    spacing: 12,
                     children: [
-                      Expanded(
+                      Flexible(
                         child: Text(
                           running.isEmpty
-                              ? '准备传输…'
-                              : '正在传输 ${running.first.fileName}',
+                              ? l10n.preparing
+                              : l10n.transferring(running.first.fileName),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Text(
-                        [
-                          if (speed > 0) '${formatBytes(speed.round())}/s',
-                          '剩余 ${active.length} 个',
-                        ].join(' · '),
+                      Flexible(
+                        child: Text(
+                          [
+                            if (speed > 0) '${formatBytes(speed.round())}/s',
+                            l10n.filesLeft(active.length),
+                          ].join(' · '),
+                          textAlign: TextAlign.end,
+                        ),
                       ),
                     ],
                   ),

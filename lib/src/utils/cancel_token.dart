@@ -21,5 +21,5 @@ class TransferCancelled implements Exception {
   const TransferCancelled();
 
   @override
-  String toString() => '传输已取消';
+  String toString() => 'transfer_cancelled';
 }

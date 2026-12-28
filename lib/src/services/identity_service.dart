@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/l10n.dart';
 import '../models/local_identity.dart';
 import '../utils/security.dart';
 
@@ -42,11 +43,12 @@ class IdentityService {
     } on Object {
       // Some mobile platforms don't expose a useful local hostname.
     }
+    final l10n = systemLocalizations();
     return switch (_platformName()) {
-      'windows' => 'Windows 电脑',
-      'android' => 'Android 手机',
+      'windows' => l10n.defaultWindowsName,
+      'android' => l10n.defaultAndroidName,
       'ios' => 'iPhone',
-      _ => '我的设备',
+      _ => l10n.defaultDeviceName,
     };
   }
 

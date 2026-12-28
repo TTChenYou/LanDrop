@@ -176,7 +176,7 @@ http://192.168.1.10:40442/#pair=<随机配对密钥>
 POST /web/api/pair
 Content-Type: application/json
 
-{"key":"...","id":"浏览器随机 ID","name":"iPhone / iPad 浏览器"}
+{"key":"...","id":"浏览器随机 ID","name":"iPhone · Safari"}
 ```
 
 成功响应包含独立的 bearer token。后续请求同时携带：
@@ -200,7 +200,20 @@ X-Web-Client-Id: <浏览器随机 ID>
 
 浏览器的下载管理器无法附加 `Authorization`，所以先用会话换取随机的下载票据。票据一小时内有效，只对应一个文件，更新二维码后失效。
 
-页面脚本和样式位于 `/web/app.js` 与 `/web/style.css`。带有 `Origin` 的请求必须来自本页面自身，否则返回 `foreign_origin`；`/v1/*` 拒绝一切带 `Origin` 的请求。
+### 安卓客户端
+
+以下两个接口不需要会话，因此配对过期后仍可安装：
+
+| 方法与路径 | 用途 |
+|---|---|
+| `GET /web/api/android` | 返回 `{"url":"/web/LanDrop.apk","version":"0.7.0","size":36800000}`；没有可提供的安装包时返回 `{}` |
+| `GET`、`HEAD /web/LanDrop.apk` | 下载安装包，支持单段 `Range` 断点续传；没有时返回 404 `file_not_found` |
+
+Windows 提供程序目录中的 `LanDrop-Android.apk`，安卓客户端提供自身的安装包（从应用商店拆分安装时除外）。页面只在安卓浏览器中显示下载入口。
+
+### 页面文件
+
+页面由 `/web/style.css`、`/web/messages.js`（五种语言的文字）、`/web/page.js`（语言与日夜模式）、`/web/app.js` 和 `/web/logo.svg` 组成。带有 `Origin` 的请求必须来自本页面自身，否则返回 `foreign_origin`；`/v1/*` 拒绝一切带 `Origin` 的请求。
 
 网页上传允许浏览器使用 chunked body，但服务端仍逐块计数并执行 4 GB 上限。网页共享列表和浏览器会话只保存在电脑进程内存中，重启应用后失效。
 

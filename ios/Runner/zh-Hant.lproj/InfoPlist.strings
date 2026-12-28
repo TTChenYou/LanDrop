@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "近傳 LanDrop";
+"NSLocalNetworkUsageDescription" = "用於尋找同一區域網路中的裝置並直接傳輸圖片、檔案和文字。";
+"NSPhotoLibraryUsageDescription" = "用於選擇要傳送到其他裝置的照片。";

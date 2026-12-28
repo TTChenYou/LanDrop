@@ -59,6 +59,8 @@ class Win32Window {
   RECT GetClientArea();
 
  protected:
+  static void SetDarkTitleBar(HWND const window, bool dark);
+
   // Processes and route salient window messages for mouse handling,
   // size change and DPI. Delegates handling of these to member overloads that
   // inheriting classes can handle.
@@ -90,7 +92,8 @@ class Win32Window {
   // Retrieves a class instance pointer for |window|
   static Win32Window* GetThisFromHandle(HWND const window) noexcept;
 
-  // Update the window frame's theme to match the system theme.
+  // Update the window frame's theme to match the system theme. Later changes
+  // come from Dart, which knows the theme that was chosen in the settings.
   static void UpdateTheme(HWND const window);
 
   bool quit_on_close_ = false;

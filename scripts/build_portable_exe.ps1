@@ -1,9 +1,13 @@
 param(
-    [string]$Version = "0.6.0"
+    # Leaves out the Android app that the browser page offers to phones.
+    [switch]$WithoutAndroid
 )
 
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
+$pubspec = Join-Path $projectRoot "pubspec.yaml"
+$Version = (Select-String -LiteralPath $pubspec -Pattern '^version:\s*([\d.]+)').Matches[0].Groups[1].Value
+$androidOutput = Join-Path $projectRoot "build\app\outputs"
 $releaseDirectory = Join-Path $projectRoot "build\windows\x64\runner\Release"
 $outputDirectory = Join-Path $projectRoot "build\releases"
 $launcherSource = Join-Path $PSScriptRoot "portable_launcher.cs"
@@ -15,6 +19,24 @@ if (-not (Test-Path -LiteralPath (Join-Path $releaseDirectory "lan_drop.exe"))) 
 }
 if (-not (Test-Path -LiteralPath $compiler)) {
     throw "Windows .NET Framework C# compiler was not found: $compiler"
+}
+
+# The program offers LanDrop-Android.apk next to it to Android phones.
+$bundledApk = Join-Path $releaseDirectory "LanDrop-Android.apk"
+if (Test-Path -LiteralPath $bundledApk) {
+    Remove-Item -LiteralPath $bundledApk
+}
+if (-not $WithoutAndroid) {
+    $apk = Join-Path $androidOutput "flutter-apk\app-release.apk"
+    $metadata = Join-Path $androidOutput "apk\release\output-metadata.json"
+    if (-not (Test-Path -LiteralPath $apk) -or -not (Test-Path -LiteralPath $metadata)) {
+        throw "The Android app was not found. Run scripts\build_release.ps1, or pass -WithoutAndroid."
+    }
+    $apkVersion = (Get-Content -Raw -LiteralPath $metadata | ConvertFrom-Json).elements[0].versionName
+    if ($apkVersion -ne $Version) {
+        throw "The Android app is version $apkVersion instead of $Version. Build it again."
+    }
+    Copy-Item -LiteralPath $apk -Destination $bundledApk
 }
 
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null

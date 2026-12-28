@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../utils/friendly_error.dart';
 
 void showMessage(BuildContext context, String text, {bool isError = false}) {
@@ -28,7 +29,7 @@ Future<bool> runGuarded(
     return true;
   } on Object catch (error) {
     if (context.mounted) {
-      showMessage(context, friendlyError(error), isError: true);
+      showMessage(context, friendlyError(error, context.l10n), isError: true);
     }
     return false;
   }
@@ -51,7 +52,7 @@ Future<bool> confirm(
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('取消'),
+          child: Text(context.l10n.cancel),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, true),

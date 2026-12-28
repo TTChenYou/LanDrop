@@ -18,6 +18,9 @@ class TransferItem {
     this.batchId,
   });
 
+  /// [peerId] of everything that was shared with the browser page.
+  static const sharedWithBrowsersId = 'web-portal';
+
   final String id;
   final TransferKind kind;
   final TransferDirection direction;

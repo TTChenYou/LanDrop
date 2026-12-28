@@ -41,3 +41,7 @@ cannot be published as a production release.
 
 Keep the Android signing/upload key backed up securely. Future updates must use
 the same signing identity, subject to the selected app-store signing model.
+
+The portable EXE contains this APK and offers it to Android phones that open the
+browser page. An installed app can only be updated by an APK with the same key,
+so decide on the release key before handing the app out widely.

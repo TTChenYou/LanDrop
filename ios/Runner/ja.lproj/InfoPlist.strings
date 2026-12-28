@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "LanDrop";
+"NSLocalNetworkUsageDescription" = "同じ LAN 内のデバイスを検出し、写真、ファイル、テキストを直接転送するために使用します。";
+"NSPhotoLibraryUsageDescription" = "他のデバイスへ送る写真を選択するために使用します。";

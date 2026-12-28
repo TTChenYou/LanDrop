@@ -5,6 +5,7 @@ import 'package:lan_drop/src/services/discovery_service.dart';
 import 'package:lan_drop/src/services/local_network.dart';
 import 'package:lan_drop/src/services/presence.dart';
 import 'package:lan_drop/src/services/server/pairing_guard.dart';
+import 'package:lan_drop/src/utils/user_error.dart';
 
 void main() {
   var now = DateTime.utc(2026);
@@ -139,8 +140,8 @@ void main() {
     expect(normalize(' 192.168.1.5 '), '192.168.1.5:40442');
     expect(normalize('192.168.1.5:40444'), '192.168.1.5:40444');
     expect(normalize('http://192.168.1.5:40442/#pair=x'), '192.168.1.5:40442');
-    expect(() => normalize('  '), throwsFormatException);
-    expect(() => normalize('http://'), throwsFormatException);
+    expect(() => normalize('  '), throwsA(isA<UserError>()));
+    expect(() => normalize('http://'), throwsA(isA<UserError>()));
   });
 }
 

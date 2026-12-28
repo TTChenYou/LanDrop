@@ -32,7 +32,9 @@ class TransferTask {
   int transferred = 0;
   double bytesPerSecond = 0;
   TransferTaskState state;
-  String? error;
+
+  /// Why the task failed; phrased for the user when it is shown.
+  Object? error;
   CancelToken cancelToken = CancelToken();
 
   bool get isActive => state != TransferTaskState.failed;

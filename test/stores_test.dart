@@ -8,6 +8,7 @@ import 'package:lan_drop/src/models/transfer_item.dart';
 import 'package:lan_drop/src/services/history_store.dart';
 import 'package:lan_drop/src/services/pair_store.dart';
 import 'package:lan_drop/src/services/storage_service.dart';
+import 'package:lan_drop/src/utils/user_error.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -133,7 +134,7 @@ void main() {
     expect(dropped.totalBytes, 9);
     await expectLater(
       DroppedFiles.collect(['${root.path}/nothing']),
-      throwsFormatException,
+      throwsA(isA<UserError>()),
     );
   });
 }

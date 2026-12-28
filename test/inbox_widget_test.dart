@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lan_drop/src/l10n/l10n.dart';
 import 'package:lan_drop/src/models/transfer_item.dart';
 import 'package:lan_drop/src/screens/inbox_page.dart';
+import 'package:lan_drop/src/theme/app_theme.dart';
 
 void main() {
   testWidgets('renders device groups and a multi-photo album batch', (
@@ -38,6 +40,10 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: buildAppTheme(Brightness.light, locale: const Locale('zh')),
         home: Scaffold(
           body: SingleChildScrollView(
             padding: const EdgeInsets.all(20),

@@ -56,7 +56,7 @@ void main() {
     expect(summary.sent, 1);
     expect(summary.failed, 1);
     expect(phone.tracker.tasks.single.fileName, 'missing.txt');
-    expect(phone.tracker.tasks.single.error, contains('不存在'));
+    expect('${phone.tracker.tasks.single.error}', contains('does not exist'));
   });
 
   test('files that failed while offline can be retried', () async {
@@ -64,7 +64,7 @@ void main() {
     online = null;
     final first = await sender.send(computer.endpoint, [file.path]);
     expect(first.failed, 1);
-    expect(first.error, contains('不在线'));
+    expect('${first.firstError}', contains('offline'));
     expect(phone.tracker.tasks.single.state, TransferTaskState.failed);
 
     online = computer.endpoint;

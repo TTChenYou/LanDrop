@@ -2,16 +2,19 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/l10n.dart';
 import '../models/device_endpoint.dart';
 import '../models/local_identity.dart';
 import '../models/pair_record.dart';
 import '../models/transfer_item.dart';
 import '../models/transfer_task.dart';
 import '../models/web_portal_models.dart';
+import '../services/android_app.dart';
 import '../services/discovery_service.dart';
 import '../services/file_sender.dart';
 import '../services/history_store.dart';
@@ -27,12 +30,13 @@ import '../services/transfer_tracker.dart';
 import '../services/web_assets.dart';
 import '../utils/friendly_error.dart';
 import '../utils/security.dart';
+import '../utils/user_error.dart';
 
 /// A short message for the user, shown as a snack bar.
 class AppMessage {
   const AppMessage(this.text, {this.isError = false});
 
-  final String text;
+  final LocalizedText text;
   final bool isError;
 }
 
@@ -82,9 +86,6 @@ class LanDropController extends ChangeNotifier {
     );
   }
 
-  static const _webPeerId = 'web-portal';
-  static const _webPeerName = '局域网页面';
-
   final StorageService _storage;
   final HistoryStore _history;
   final DiscoveryService _discovery;
@@ -110,16 +111,19 @@ class LanDropController extends ChangeNotifier {
   List<LocalAddress> localAddresses = const [];
   bool initialized = false;
   bool busy = false;
-  String? startupError;
-  String? discoveryWarning;
+  Object? startupError;
   String? inboxPath;
 
   Stream<AppMessage> get messages => _messages.stream;
   int get serverPort => _server.port;
   bool get isPairingLocked => _server.isPairingLocked;
+  List<LocalizedText> get discoveryWarnings => _discovery.warnings;
   List<PairRecord> get pairs => _pairStore.records;
   List<TransferItem> get history => _history.items;
   List<WebShareItem> get webShares => _server.webShares;
+
+  /// Whether Android phones can download the app from the browser page.
+  bool get offersAndroidApp => _server.androidApp != null;
   List<WebClientInfo> get onlineWebClients =>
       _server.webClients.where((client) => client.isOnline).toList();
 
@@ -155,7 +159,6 @@ class LanDropController extends ChangeNotifier {
 
   Future<void> initialize() async {
     startupError = null;
-    discoveryWarning = null;
     try {
       identity = await _identityService.load();
       await Future.wait([_pairStore.load(), _history.load(), settings.load()]);
@@ -169,7 +172,7 @@ class LanDropController extends ChangeNotifier {
       );
       initialized = true;
     } on Object catch (error) {
-      startupError = friendlyError(error);
+      startupError = error;
       initialized = false;
     }
     _notify();
@@ -183,7 +186,7 @@ class LanDropController extends ChangeNotifier {
       } on FileSystemException {
         // For example a USB drive that is not plugged in today.
         scheduleMicrotask(
-          () => _say('接收目录 $custom 不可用，本次改用默认目录', isError: true),
+          () => _say((l10n) => l10n.inboxUnavailable(custom), isError: true),
         );
       }
     }
@@ -194,6 +197,7 @@ class LanDropController extends ChangeNotifier {
   Future<void> _startServer() async {
     _server
       ..webAssets = await loadWebAssets(rootBundle)
+      ..androidApp = await findAndroidApp()
       ..onPairChanged = _handlePairChanged
       ..onPairingLocked = _handlePairingLocked
       ..onTransferReceived = _handleReceived
@@ -208,7 +212,6 @@ class LanDropController extends ChangeNotifier {
     _rememberPairedAddresses();
     _discovery.updateLocalAddresses(localAddresses);
     await _discovery.start(identity, _server.port);
-    discoveryWarning = _discovery.warning;
   }
 
   /// Notices network switches and browsers that went away without a request.
@@ -239,21 +242,32 @@ class LanDropController extends ChangeNotifier {
   Future<void> updateDeviceName(String name) async {
     final normalized = name.trim();
     if (normalized.isEmpty || normalized.length > 40) {
-      throw const FormatException('设备名需为 1–40 个字符');
+      throw UserError((l10n) => l10n.errorDeviceName);
     }
     await _identityService.saveName(normalized);
     identity = identity.copyWith(name: normalized);
     _discovery.updateIdentity(identity);
-    _say('设备名已保存');
+    _say((l10n) => l10n.deviceNameSaved);
     _notify();
   }
 
   /// Null returns to the default directory. Files already received stay put.
   Future<void> changeInbox(String? directoryPath) async {
     final target = directoryPath ?? await _storage.defaultInboxPath();
-    inboxPath = (await _storage.useInbox(target)).path;
+    final chosen = (await _storage.useInbox(target)).path;
+    inboxPath = chosen;
     await settings.saveInboxPath(directoryPath);
-    _say('以后收到的文件会保存到 $inboxPath');
+    _say((l10n) => l10n.inboxChanged(chosen));
+    _notify();
+  }
+
+  Future<void> changeThemeMode(ThemeMode value) async {
+    await settings.saveThemeMode(value);
+    _notify();
+  }
+
+  Future<void> changeLanguage(AppLanguage value) async {
+    await settings.saveLanguage(value);
     _notify();
   }
 
@@ -273,24 +287,23 @@ class LanDropController extends ChangeNotifier {
 
   Future<void> addManualHost(String host) => _run(() async {
     final device = await _discovery.addManualHost(host);
-    _say('已找到 ${device.name}');
+    _say((l10n) => l10n.deviceFound(device.name));
   });
 
   Future<void> restartDiscovery() => _run(() async {
     await _discovery.restart();
-    discoveryWarning = _discovery.warning;
-    if (discoveryWarning == null) _say('已重新启动附近设备发现');
+    if (discoveryWarnings.isEmpty) _say((l10n) => l10n.discoveryRestarted);
   });
 
   Future<void> pair(DeviceEndpoint peer, String code) async {
     if (!RegExp(r'^\d{4}$').hasMatch(code)) {
-      throw const FormatException('请输入 4 位数字 code');
+      throw UserError((l10n) => l10n.errorCodeFormat);
     }
     await _run(() async {
       final endpoint = _onlineEndpoint(peer.id) ?? peer;
       final result = await _client.pair(endpoint, identity, _server.port, code);
       if (result.peerId != peer.id) {
-        throw const FormatException('设备身份与发现信息不一致');
+        throw UserError((l10n) => l10n.errorIdentityMismatch);
       }
       await _pairStore.put(
         PairRecord(
@@ -305,13 +318,13 @@ class LanDropController extends ChangeNotifier {
         ),
       );
       _discovery.rememberAddress(endpoint.host, endpoint.port);
-      _say('已验证 ${result.peerName}，现在可以向它发送内容');
+      _say((l10n) => l10n.peerVerified(result.peerName));
     });
   }
 
   Future<void> unpair(String peerId) async {
     await _pairStore.remove(peerId);
-    _say('已解除配对');
+    _say((l10n) => l10n.unpaired);
     _notify();
   }
 
@@ -346,31 +359,31 @@ class LanDropController extends ChangeNotifier {
           text: content,
         ),
       );
-      _say('文字已发送到 ${endpoint.name}');
+      _say((l10n) => l10n.textSentTo(endpoint.name));
     });
   }
 
   /// Completes when the whole batch is done. Failed files stay visible in
   /// [transfers] with their reason and can be retried.
   Future<void> sendFiles(DeviceEndpoint peer, Iterable<String> paths) async =>
-      _report(await _sender.send(peer, paths), peer.name);
+      _report(await _sender.send(peer, paths), {peer.name});
 
   Future<void> retryTransfers(Iterable<TransferTask> tasks) async {
     final names = tasks.map((task) => task.peerName).toSet();
-    _report(await _sender.retry(tasks), names.join('、'));
+    _report(await _sender.retry(tasks), names);
   }
 
-  void _report(SendSummary summary, String target) {
-    if (summary.failed > 0) {
-      final reason = summary.error;
-      _say(
-        summary.sent == 0
-            ? '发送失败：$reason'
-            : '已发送 ${summary.sent} 个，${summary.failed} 个失败：$reason',
-        isError: true,
-      );
-    } else if (summary.sent > 0) {
-      _say('已发送 ${summary.sent} 个文件到 $target');
+  void _report(SendSummary summary, Set<String> targets) {
+    final SendSummary(:sent, :failed, :firstError) = summary;
+    if (firstError != null) {
+      _say((l10n) {
+        final reason = friendlyError(firstError, l10n);
+        return sent == 0
+            ? l10n.sendFailed(reason)
+            : l10n.sendPartlyFailed(sent, failed, reason);
+      }, isError: true);
+    } else if (sent > 0) {
+      _say((l10n) => l10n.filesSentTo(sent, targets.join(l10n.listSeparator)));
     }
   }
 
@@ -388,13 +401,13 @@ class LanDropController extends ChangeNotifier {
   void regenerateWebPairing() {
     _webPairKey = randomToken();
     _server.revokeWebSessions();
-    _say('已更新二维码，旧网页会话已退出');
+    _say((l10n) => l10n.qrRenewed);
   }
 
   Future<void> shareWebText(String text) async {
     final share = _server.shareWebText(_checkedText(text));
     await _addHistory(_historyItemFor(share));
-    _say('文字已共享到局域网页面');
+    _say((l10n) => l10n.textShared);
   }
 
   Future<void> shareWebFiles(Iterable<String> paths) => _run(() async {
@@ -405,7 +418,7 @@ class LanDropController extends ChangeNotifier {
       await _addHistory(_historyItemFor(share));
       count++;
     }
-    if (count > 0) _say('已共享 $count 个文件到局域网页面');
+    if (count > 0) _say((l10n) => l10n.filesShared(count));
   });
 
   void clearWebShares() => _server.clearWebShares();
@@ -416,8 +429,8 @@ class LanDropController extends ChangeNotifier {
         ? TransferKind.text
         : TransferKind.file,
     direction: TransferDirection.sent,
-    peerId: _webPeerId,
-    peerName: _webPeerName,
+    peerId: TransferItem.sharedWithBrowsersId,
+    peerName: 'LAN page',
     createdAt: share.createdAt,
     text: share.text,
     fileName: share.fileName,
@@ -432,7 +445,7 @@ class LanDropController extends ChangeNotifier {
 
   Future<void> clearHistory() async {
     await _history.clear();
-    _say('记录已清空（接收的文件仍保留）');
+    _say((l10n) => l10n.historyCleared);
     _notify();
   }
 
@@ -449,13 +462,14 @@ class LanDropController extends ChangeNotifier {
     unawaited(
       _addHistory(item).then(
         (_) {},
-        onError: (Object _) => _say('收到的内容未能写入历史记录', isError: true),
+        onError: (Object _) =>
+            _say((l10n) => l10n.historyNotSaved, isError: true),
       ),
     );
     _say(
-      item.kind == TransferKind.text
-          ? '收到来自 ${item.peerName} 的文字'
-          : '收到文件 ${item.fileName}',
+      (l10n) => item.kind == TransferKind.text
+          ? l10n.receivedText(item.peerName)
+          : l10n.receivedFile(item.fileName ?? l10n.file),
     );
   }
 
@@ -465,7 +479,7 @@ class LanDropController extends ChangeNotifier {
   }
 
   void _handlePairingLocked() {
-    _say('有设备多次输错 code，配对已暂停 10 分钟。点击“换一个 code”可立即恢复', isError: true);
+    _say((l10n) => l10n.pairingPaused, isError: true);
     _notify();
   }
 
@@ -512,7 +526,7 @@ class LanDropController extends ChangeNotifier {
   PairRecord _requirePair(String peerId) {
     final pair = _pairStore.get(peerId);
     if (pair == null || !pair.canSend) {
-      throw StateError('请先输入对方的 code 完成验证');
+      throw UserError((l10n) => l10n.errorNeedCode);
     }
     return pair;
   }
@@ -522,9 +536,9 @@ class LanDropController extends ChangeNotifier {
 
   String _checkedText(String text) {
     final normalized = text.trim();
-    if (normalized.isEmpty) throw const FormatException('文字不能为空');
+    if (normalized.isEmpty) throw UserError((l10n) => l10n.errorTextEmpty);
     if (normalized.length > NetworkConstants.maximumTextCharacters) {
-      throw const FormatException('文字过长');
+      throw UserError((l10n) => l10n.errorTextTooLong);
     }
     return normalized;
   }
@@ -540,7 +554,7 @@ class LanDropController extends ChangeNotifier {
     }
   }
 
-  void _say(String text, {bool isError = false}) {
+  void _say(LocalizedText text, {bool isError = false}) {
     if (!_disposed) _messages.add(AppMessage(text, isError: isError));
   }
 

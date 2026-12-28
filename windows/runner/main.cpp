@@ -28,7 +28,11 @@ bool ActivateRunningInstance() {
     if (mutex) {
       ::CloseHandle(mutex);
     }
-    HWND window = ::FindWindowW(kWindowClassName, kWindowTitle);
+    HWND window = FlutterWindow::FindRunning();
+    if (!window) {
+      // LanDrop 0.6 does not mark its window, but its title never changes.
+      window = ::FindWindowW(kWindowClassName, kWindowTitle);
+    }
     if (window) {
       DWORD process_id = 0;
       ::GetWindowThreadProcessId(window, &process_id);

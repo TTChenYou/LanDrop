@@ -4,31 +4,44 @@
   var TOKEN_KEY = "landrop.web.token.v1";
   var ID_KEY = "landrop.web.id.v1";
   var POLL_MS = 3000;
+  /** Error codes of the computer and the text that explains them. */
   var ERRORS = {
-    unauthorized: "网页会话已失效，请重新扫描电脑上的二维码",
-    invalid_qr: "二维码已经失效，请在电脑上重新打开二维码并扫描",
-    too_many_attempts: "尝试次数过多，请一分钟后再试",
-    invalid_file_size: "文件超过 4 GB",
-    file_too_large: "文件超过 4 GB",
-    insufficient_storage: "电脑存储空间不足",
-    storage_unavailable: "电脑无法写入接收目录",
-    file_not_found: "文件已不存在或已停止共享",
-    incomplete_file: "传输中断",
-    cancelled_by_receiver: "电脑端取消了接收",
-    network: "连接不上电脑，请确认 LanDrop 正在运行且手机在同一 Wi‑Fi"
+    unauthorized: "errorUnauthorized",
+    invalid_qr: "errorInvalidQr",
+    too_many_attempts: "errorTooManyAttempts",
+    invalid_file_size: "errorFileTooLarge",
+    file_too_large: "errorFileTooLarge",
+    insufficient_storage: "errorInsufficientStorage",
+    storage_unavailable: "errorStorageUnavailable",
+    file_not_found: "errorFileNotFound",
+    incomplete_file: "errorIncompleteFile",
+    cancelled_by_receiver: "errorCancelledByReceiver",
+    network: "errorNetwork"
   };
 
+  var t = window.LanDropPage.text;
   var token = localStorage.getItem(TOKEN_KEY) || "";
   var connected = false;
-  var lastItems = "";
+  var computerName = "";
+  var items = [];
   var queue = [];
+  var entries = [];
   var uploading = false;
+  var androidApp = null;
+  /** Returns the current message, so that it follows a change of language. */
+  var statusText = function () { return ""; };
 
   function $(id) { return document.getElementById(id); }
 
-  function setStatus(message, kind) {
-    $("status").textContent = message;
+  /** [text] is evaluated again when another language is chosen. */
+  function setStatus(text, kind) {
+    statusText = text;
+    $("status").textContent = text();
     $("status").className = kind || "";
+  }
+
+  function say(key, values, kind) {
+    setStatus(function () { return t(key, values); }, kind);
   }
 
   function make(tag, className, text) {
@@ -60,9 +73,14 @@
   // -- Requests --------------------------------------------------------------
 
   function failure(code) {
-    var error = new Error(ERRORS[code] || code);
+    var error = new Error(code);
     error.code = code;
     return error;
+  }
+
+  function errorText(error) {
+    var code = error.code || error.message;
+    return ERRORS[code] ? t(ERRORS[code]) : t("errorUnexpected", { code: code });
   }
 
   async function api(path, options) {
@@ -93,11 +111,31 @@
 
   // -- Session ---------------------------------------------------------------
 
+  function firstMatch(names) {
+    var found = names.find(function (entry) {
+      return entry[1].test(navigator.userAgent);
+    });
+    return found ? found[0] : null;
+  }
+
+  /** The name that the computer shows, readable in every language. */
   function browserName() {
-    var ua = navigator.userAgent;
-    if (/iPhone|iPad/.test(ua)) return "iPhone / iPad 浏览器";
-    if (/Android/.test(ua)) return "Android 浏览器";
-    return "网页浏览器";
+    return [
+      firstMatch([
+        ["iPhone", /iPhone/], ["iPad", /iPad/], ["Android", /Android/],
+        ["Windows", /Windows/], ["Mac", /Macintosh/], ["Linux", /Linux/]
+      ]),
+      firstMatch([
+        ["WeChat", /MicroMessenger/], ["Edge", /Edg(A|iOS)?\//],
+        ["Samsung Internet", /SamsungBrowser/], ["Firefox", /Firefox|FxiOS/],
+        ["Chrome", /Chrome|CriOS/], ["Safari", /Safari/]
+      ]) || "Browser"
+    ].filter(Boolean).join(" · ");
+  }
+
+  function renderComputerName() {
+    $("computerName").textContent =
+      computerName ? t("connectedTo", { name: computerName }) : t("tagline");
   }
 
   /** Only a rejected session needs a new scan; a lost connection does not. */
@@ -105,11 +143,13 @@
     connected = false;
     if (error.code === "unauthorized" || error.code === "invalid_qr") {
       token = "";
+      computerName = "";
       localStorage.removeItem(TOKEN_KEY);
       history.replaceState(null, "", location.pathname);
       $("workspace").hidden = true;
+      renderComputerName();
     }
-    setStatus(error.message, "bad");
+    setStatus(function () { return errorText(error); }, "bad");
   }
 
   async function connect() {
@@ -123,12 +163,12 @@
       history.replaceState(null, "", location.pathname);
     }
     if (!token) throw failure("unauthorized");
-    var info = await api("/web/api/info");
-    $("computerName").textContent = "已连接 " + info.name;
+    computerName = (await api("/web/api/info")).name;
+    renderComputerName();
     await refreshItems();
     connected = true;
     $("workspace").hidden = false;
-    setStatus("已配对，可以开始传输", "ok");
+    say("paired", null, "ok");
   }
 
   async function poll() {
@@ -143,22 +183,50 @@
     setTimeout(poll, POLL_MS);
   }
 
+  // -- Android app -------------------------------------------------------------
+
+  /** Needs no pairing, so the app can be installed at any time. */
+  async function offerAndroidApp() {
+    if (!/Android/.test(navigator.userAgent)) return;
+    try {
+      var app = await api("/web/api/android");
+      androidApp = app.url ? app : null;
+    } catch (_) {
+      return; // Everything else on the page works without it.
+    }
+    renderAndroidApp();
+  }
+
+  function renderAndroidApp() {
+    $("android").hidden = !androidApp;
+    if (!androidApp) return;
+    // Chat apps open links in a browser of their own, without downloads.
+    var insideApp = /MicroMessenger|QQ\/|\bLine\/|KAKAOTALK|; wv\)/
+      .test(navigator.userAgent);
+    var link = $("androidLink");
+    link.href = androidApp.url;
+    link.replaceChildren(
+      make("span", "", t("androidDownload")),
+      make("small", "", androidApp.version + " · " + formatBytes(androidApp.size))
+    );
+    $("androidHint").textContent = t(insideApp ? "androidInApp" : "androidHint");
+  }
+
   // -- Items shared by the computer --------------------------------------------
 
   async function refreshItems() {
-    var data = await api("/web/api/items");
-    var serialized = JSON.stringify(data.items || []);
+    var latest = (await api("/web/api/items")).items || [];
     // Rebuilding unchanged rows would drop the reader's selection and scroll.
-    if (serialized === lastItems) return;
-    lastItems = serialized;
-    renderItems(data.items || []);
+    if (JSON.stringify(latest) === JSON.stringify(items)) return;
+    items = latest;
+    renderItems();
   }
 
-  function renderItems(items) {
+  function renderItems() {
     var root = $("items");
     root.replaceChildren();
     if (!items.length) {
-      root.appendChild(make("p", "muted", "电脑还没有共享资料。"));
+      root.appendChild(make("p", "muted", t("sharedEmpty")));
       return;
     }
     items.forEach(function (item) {
@@ -166,10 +234,10 @@
       var row = make("div", "item");
       var content = make("div");
       content.appendChild(make("span", "pill",
-        isFile ? "文件 · " + formatBytes(item.size) : "文字"));
+        isFile ? t("fileItem", { size: formatBytes(item.size) }) : t("textItem")));
       content.appendChild(make("div", "item-text", isFile ? item.fileName : item.text));
       row.appendChild(content);
-      var button = make("button", "secondary", isFile ? "下载" : "复制");
+      var button = make("button", "secondary", t(isFile ? "download" : "copy"));
       button.onclick = function () {
         if (isFile) download(item); else copyText(item.text || "");
       };
@@ -189,9 +257,9 @@
       input.select();
       var copied = document.execCommand("copy");
       input.remove();
-      if (!copied) { setStatus("复制失败，请长按文字手动复制", "bad"); return; }
+      if (!copied) { say("copyFailed", null, "bad"); return; }
     }
-    setStatus("文字已复制", "ok");
+    say("copied", null, "ok");
   }
 
   /** The browser downloads by itself, so large files never sit in page memory. */
@@ -204,10 +272,14 @@
       document.body.appendChild(link);
       link.click();
       link.remove();
-      setStatus("已开始下载 " + item.fileName, "ok");
+      say("downloadStarted", { name: item.fileName }, "ok");
     } catch (error) {
-      setStatus("下载失败：" + error.message, "bad");
+      sayError("downloadFailed", error);
     }
+  }
+
+  function sayError(key, error) {
+    setStatus(function () { return t(key, { error: errorText(error) }); }, "bad");
   }
 
   // -- Uploads -----------------------------------------------------------------
@@ -228,24 +300,53 @@
       var line = make("div", "row");
       var bar = make("progress");
       bar.max = 1; bar.value = 0;
-      var detail = make("span", "muted", "等待中 · " + formatBytes(file.size));
-      var button = make("button", "secondary", "取消");
+      var detail = make("span", "muted");
+      var button = make("button", "secondary");
       line.appendChild(make("span", "name", file.name));
       line.appendChild(button);
       row.append(line, bar, detail);
       $("uploads").appendChild(row);
       var entry = { file: file, batchId: batchId, row: row, bar: bar, detail: detail, button: button };
-      button.onclick = function () { cancelUpload(entry); };
+      button.onclick = function () {
+        if (entry.error) retryUpload(entry); else cancelUpload(entry);
+      };
+      renderUpload(entry);
+      entries.push(entry);
       queue.push(entry);
     });
     runUploads();
   }
 
+  function renderUpload(entry) {
+    entry.button.textContent = t(entry.error ? "retry" : "cancel");
+    if (entry.error) {
+      entry.detail.textContent = t("uploadFailed", { error: errorText(entry.error) });
+    } else if (entry.progress) {
+      entry.detail.textContent = entry.progress;
+    } else {
+      entry.detail.textContent = t("waiting", { size: formatBytes(entry.file.size) });
+    }
+  }
+
+  function removeUpload(entry) {
+    entries = entries.filter(function (other) { return other !== entry; });
+    queue = queue.filter(function (other) { return other !== entry; });
+    entry.row.remove();
+  }
+
   function cancelUpload(entry) {
     entry.cancelled = true;
     if (entry.xhr) entry.xhr.abort();
-    queue = queue.filter(function (other) { return other !== entry; });
-    entry.row.remove();
+    removeUpload(entry);
+  }
+
+  function retryUpload(entry) {
+    entry.error = null;
+    entry.progress = "";
+    entry.bar.value = 0;
+    renderUpload(entry);
+    queue.push(entry);
+    runUploads();
   }
 
   async function runUploads() {
@@ -254,35 +355,23 @@
     var sent = 0, failed = 0;
     while (queue.length) {
       var entry = queue.shift();
-      setStatus("正在发送 " + entry.file.name +
-        (queue.length ? "，还有 " + queue.length + " 个等待" : ""));
+      say(queue.length ? "sendingMore" : "sending",
+        { name: entry.file.name, count: queue.length });
       try {
         await upload(entry);
-        entry.row.remove();
+        removeUpload(entry);
         sent++;
       } catch (error) {
         if (entry.cancelled) continue;
         failed++;
-        showFailedUpload(entry, error);
+        entry.error = error;
+        renderUpload(entry);
       }
     }
     uploading = false;
-    if (failed) setStatus(failed + " 个文件发送失败，可以点击重试", "bad");
-    else if (sent) setStatus("已发送 " + sent + " 个文件到电脑", "ok");
-    else setStatus("已取消发送");
-  }
-
-  function showFailedUpload(entry, error) {
-    entry.detail.textContent = "失败：" + error.message;
-    entry.button.textContent = "重试";
-    entry.button.onclick = function () {
-      entry.bar.value = 0;
-      entry.detail.textContent = "等待中";
-      entry.button.textContent = "取消";
-      entry.button.onclick = function () { cancelUpload(entry); };
-      queue.push(entry);
-      runUploads();
-    };
+    if (failed) say("failedFiles", { count: failed }, "bad");
+    else if (sent) say("sentFiles", { count: sent }, "ok");
+    else say("sendCancelled");
   }
 
   /** XMLHttpRequest because fetch cannot report upload progress. */
@@ -300,8 +389,9 @@
         if (!event.lengthComputable) return;
         entry.bar.value = event.loaded / event.total;
         var seconds = Math.max((Date.now() - started) / 1000, 0.1);
-        entry.detail.textContent = formatBytes(event.loaded) + " / " +
+        entry.progress = formatBytes(event.loaded) + " / " +
           formatBytes(event.total) + " · " + formatBytes(event.loaded / seconds) + "/s";
+        renderUpload(entry);
       };
       xhr.onload = function () {
         var body = {};
@@ -341,14 +431,14 @@
 
   $("sendText").onclick = async function () {
     var text = $("text").value.trim();
-    if (!text) { setStatus("请先输入文字", "bad"); return; }
+    if (!text) { say("enterText", null, "bad"); return; }
     this.disabled = true;
     try {
       await postJson("/web/api/text", { text: text });
       $("text").value = "";
-      setStatus("文字已发送到电脑", "ok");
+      say("textSent", null, "ok");
     } catch (error) {
-      setStatus("发送失败：" + error.message, "bad");
+      sayError("sendFailed", error);
     } finally {
       this.disabled = false;
     }
@@ -358,6 +448,18 @@
     if (uploading) event.preventDefault();
   });
 
+  window.LanDropPage.start();
+  window.LanDropPage.onLanguageChange(function () {
+    $("status").textContent = statusText();
+    renderComputerName();
+    renderAndroidApp();
+    renderItems();
+    entries.forEach(renderUpload);
+  });
+  renderComputerName();
+  renderItems();
+  say("pairing");
+  offerAndroidApp();
   connect().catch(handleSessionError).then(function () {
     setTimeout(poll, POLL_MS);
   });

@@ -26,6 +26,7 @@ try {
         Pop-Location
     }
 
+    $generated = @()
     foreach ($platform in @('android', 'ios', 'windows')) {
         $source = Join-Path $tempRoot $platform
         $destination = Join-Path $projectRoot $platform
@@ -34,26 +35,32 @@ try {
         }
         else {
             Copy-Item -LiteralPath $source -Destination $destination -Recurse
+            $generated += $platform
             Write-Host "Generated: $destination"
         }
     }
 
-    Copy-Item `
-        -LiteralPath (Join-Path $projectRoot 'platform_overrides\android\AndroidManifest.xml') `
-        -Destination (Join-Path $projectRoot 'android\app\src\main\AndroidManifest.xml') `
-        -Force
-    Copy-Item `
-        -LiteralPath (Join-Path $projectRoot 'platform_overrides\ios\Info.plist') `
-        -Destination (Join-Path $projectRoot 'ios\Runner\Info.plist') `
-        -Force
-    Copy-Item `
-        -LiteralPath (Join-Path $projectRoot 'platform_overrides\ios\DebugProfile.entitlements') `
-        -Destination (Join-Path $projectRoot 'ios\Runner\DebugProfile.entitlements') `
-        -Force
-    Copy-Item `
-        -LiteralPath (Join-Path $projectRoot 'platform_overrides\ios\Release.entitlements') `
-        -Destination (Join-Path $projectRoot 'ios\Runner\Release.entitlements') `
-        -Force
+    # Existing projects already contain these settings and more.
+    if ($generated -contains 'android') {
+        Copy-Item `
+            -LiteralPath (Join-Path $projectRoot 'platform_overrides\android\AndroidManifest.xml') `
+            -Destination (Join-Path $projectRoot 'android\app\src\main\AndroidManifest.xml') `
+            -Force
+    }
+    if ($generated -contains 'ios') {
+        Copy-Item `
+            -LiteralPath (Join-Path $projectRoot 'platform_overrides\ios\Info.plist') `
+            -Destination (Join-Path $projectRoot 'ios\Runner\Info.plist') `
+            -Force
+        Copy-Item `
+            -LiteralPath (Join-Path $projectRoot 'platform_overrides\ios\DebugProfile.entitlements') `
+            -Destination (Join-Path $projectRoot 'ios\Runner\DebugProfile.entitlements') `
+            -Force
+        Copy-Item `
+            -LiteralPath (Join-Path $projectRoot 'platform_overrides\ios\Release.entitlements') `
+            -Destination (Join-Path $projectRoot 'ios\Runner\Release.entitlements') `
+            -Force
+    }
 
     $xcodeProject = Join-Path $projectRoot 'ios\Runner.xcodeproj\project.pbxproj'
     $xcodeContent = [System.IO.File]::ReadAllText($xcodeProject)

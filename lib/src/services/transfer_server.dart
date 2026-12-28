@@ -4,12 +4,14 @@ import 'dart:io';
 import 'package:mime/mime.dart';
 import 'package:path/path.dart' as path;
 
+import '../app_info.dart';
 import '../models/local_identity.dart';
 import '../models/pair_record.dart';
 import '../models/transfer_item.dart';
 import '../models/web_portal_models.dart';
 import '../utils/friendly_error.dart';
 import '../utils/security.dart';
+import '../utils/user_error.dart';
 import 'network_constants.dart';
 import 'pair_store.dart';
 import 'server/file_download.dart';
@@ -66,6 +68,7 @@ class TransferServer {
          stallTimeout: stallTimeout,
        );
 
+  static const _androidAppPath = '/web/LanDrop.apk';
   static const _maximumShares = 50;
   static const _maximumJsonBytes = 16 * 1024;
   static const _maximumTextBytes =
@@ -82,6 +85,9 @@ class TransferServer {
   final List<WebShareItem> _webShares = [];
 
   WebAssets webAssets;
+
+  /// Offered to Android phones that open the browser page.
+  File? androidApp;
 
   /// Candidate ports; the first free one wins.
   final List<int> ports;
@@ -120,9 +126,12 @@ class TransferServer {
         lastError = error;
       }
     }
-    throw ServerStartException(
-      '无法监听端口 ${ports.join('、')}，可能被其他程序占用'
-      '（${lastError?.osError?.message ?? '未知原因'}）',
+    final reason = lastError?.osError?.message;
+    throw UserError(
+      (l10n) => l10n.errorPortsBusy(
+        ports.join(l10n.listSeparator),
+        reason ?? l10n.unknownReason,
+      ),
     );
   }
 
@@ -157,11 +166,11 @@ class TransferServer {
     required String batchId,
   }) async {
     if (!await file.exists()) {
-      throw PathNotFoundException(file.path, const OSError(), '文件不存在');
+      throw PathNotFoundException(file.path, const OSError());
     }
     final size = await file.length();
     if (size > NetworkConstants.maximumFileBytes) {
-      throw const FormatException('单个文件不能超过 4 GB');
+      throw UserError((l10n) => l10n.errorFileTooLarge);
     }
     final item = WebShareItem(
       id: randomId(),
@@ -232,14 +241,18 @@ class TransferServer {
       'POST /v1/text' => _handleText(request),
       'POST /v1/file' => _handleFile(request),
       'GET /' || 'GET /web' => _handleAsset(request, '/'),
-      'GET /web/app.js' || 'GET /web/style.css' => _handleAsset(request, route),
       'GET /favicon.ico' => _handleFavicon(request),
+      'GET /web/api/android' => _handleAndroidInfo(request),
+      'GET $_androidAppPath' ||
+      'HEAD $_androidAppPath' => _handleAndroidDownload(request),
       'POST /web/api/pair' => _handleWebPair(request),
       'GET /web/api/info' => _handleWebInfo(request),
       'GET /web/api/items' => _handleWebItems(request),
       'POST /web/api/text' => _handleWebText(request),
       'POST /web/api/upload' => _handleWebUpload(request),
       'POST /web/api/ticket' => _handleWebTicket(request),
+      _ when webAssets.containsKey(route) && request.method == 'GET' =>
+        _handleAsset(request, route),
       _ => throw const RequestFailure(HttpStatus.notFound, 'not_found'),
     };
   }
@@ -489,6 +502,32 @@ class TransferServer {
   Future<void> _handleFavicon(HttpRequest request) {
     request.response.statusCode = HttpStatus.noContent;
     return request.response.close();
+  }
+
+  /// Needs no pairing: the app is not a secret, and a phone should be able to
+  /// install it even when its QR code has expired.
+  Future<void> _handleAndroidInfo(HttpRequest request) async {
+    final app = androidApp;
+    return sendJson(request, {
+      if (app != null && await app.exists()) ...{
+        'url': _androidAppPath,
+        'version': appVersion,
+        'size': await app.length(),
+      },
+    });
+  }
+
+  Future<void> _handleAndroidDownload(HttpRequest request) async {
+    final app = androidApp;
+    if (app == null || !await app.exists()) {
+      throw const RequestFailure(HttpStatus.notFound, 'file_not_found');
+    }
+    return sendFileDownload(
+      request,
+      file: app,
+      fileName: 'LanDrop-$appVersion.apk',
+      mimeType: 'application/vnd.android.package-archive',
+    );
   }
 
   Future<void> _handleWebPair(HttpRequest request) async {

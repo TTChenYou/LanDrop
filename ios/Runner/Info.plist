@@ -5,13 +5,21 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>近传 LanDrop</string>
+	<string>LanDrop</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>zh-Hans</string>
+		<string>zh-Hant</string>
+		<string>ja</string>
+		<string>ko</string>
+	</array>
 	<key>CFBundleName</key>
 	<string>LanDrop</string>
 	<key>CFBundlePackageType</key>
@@ -23,7 +31,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>CFBundleGetInfoString</key>
-	<string>近传 LanDrop $(FLUTTER_BUILD_NAME), ttchenyou</string>
+	<string>LanDrop $(FLUTTER_BUILD_NAME), ttchenyou</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 ttchenyou. All rights reserved.</string>
 	<key>LanDropAuthor</key>
@@ -33,7 +41,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>用于发现同一局域网中的设备并直接传输图片、文件和文字。</string>
+	<string>Finds devices on the same local network and transfers photos, files and text directly.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_landrop._tcp</string>
@@ -44,7 +52,7 @@
 		<true/>
 	</dict>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>用于选择要发送到其他设备的照片。</string>
+	<string>Lets you choose photos to send to your other devices.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

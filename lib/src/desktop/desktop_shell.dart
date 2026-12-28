@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:tray_manager/tray_manager.dart' as tray;
 import 'package:window_manager/window_manager.dart';
 
-import '../app_info.dart';
 import '../controller/lan_drop_controller.dart';
+import '../l10n/l10n.dart';
 import '../services/settings_store.dart';
 import 'native_window.dart';
 
@@ -37,6 +37,7 @@ class _DesktopShellState extends State<DesktopShell>
   bool _trayReady = false;
   bool _trayConfiguredOnce = false;
   Future<bool>? _traySetup;
+  AppLocalizations? _l10n;
 
   @override
   void initState() {
@@ -44,7 +45,26 @@ class _DesktopShellState extends State<DesktopShell>
     windowManager.addListener(this);
     tray.trayManager.addListener(this);
     widget.nativeWindow.onActivate = () => unawaited(_showWindow());
-    unawaited(_start());
+  }
+
+  /// Runs before the first build and again after a language or theme change.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    unawaited(
+      widget.nativeWindow.setDarkTitleBar(
+        Theme.of(context).brightness == Brightness.dark,
+      ),
+    );
+    final previous = _l10n;
+    final l10n = _l10n = context.l10n;
+    if (l10n.localeName == previous?.localeName) return;
+    unawaited(windowManager.setTitle(l10n.appName));
+    if (previous == null) {
+      unawaited(_start());
+    } else if (_trayReady) {
+      unawaited(_labelTrayIcon());
+    }
   }
 
   @override
@@ -95,16 +115,7 @@ class _DesktopShellState extends State<DesktopShell>
       }
       await tray.trayManager.setIcon(_trayIcon);
       _trayConfiguredOnce = true;
-      await tray.trayManager.setToolTip('$appDisplayName · 局域网互传');
-      await tray.trayManager.setContextMenu(
-        tray.Menu(
-          items: [
-            tray.MenuItem(key: 'show_window', label: '显示 LanDrop'),
-            tray.MenuItem.separator(),
-            tray.MenuItem(key: 'exit_app', label: '退出程序'),
-          ],
-        ),
-      );
+      await _labelTrayIcon();
       for (var attempt = 0; attempt < 6; attempt++) {
         await Future<void>.delayed(const Duration(milliseconds: 150));
         if (await widget.nativeWindow.hasTrayIcon()) {
@@ -118,6 +129,20 @@ class _DesktopShellState extends State<DesktopShell>
     }
     _trayReady = false;
     return false;
+  }
+
+  Future<void> _labelTrayIcon() async {
+    final l10n = _l10n!;
+    await tray.trayManager.setToolTip(l10n.trayTooltip);
+    await tray.trayManager.setContextMenu(
+      tray.Menu(
+        items: [
+          tray.MenuItem(key: 'show_window', label: l10n.trayShow),
+          tray.MenuItem.separator(),
+          tray.MenuItem(key: 'exit_app', label: l10n.exitApp),
+        ],
+      ),
+    );
   }
 
   @override
@@ -163,9 +188,9 @@ class _DesktopShellState extends State<DesktopShell>
   Future<void> _hideToTray() async {
     if (!await _ensureTrayReady(rebuild: !_trayReady)) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('系统托盘图标创建失败，窗口将保持打开，避免应用无法找回。')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.trayFailed)));
       return;
     }
     await tray.trayManager.setIcon(_trayIcon);
@@ -240,9 +265,10 @@ class _CloseDialogState extends State<_CloseDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
     return AlertDialog(
       icon: const Icon(Icons.power_settings_new),
-      title: const Text('关闭 LanDrop？'),
+      title: Text(l10n.closeTitle),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: Column(
@@ -251,15 +277,13 @@ class _CloseDialogState extends State<_CloseDialog> {
           children: [
             if (widget.activeTransfers > 0) ...[
               Text(
-                '还有 ${widget.activeTransfers} 个文件正在传输，退出会中断它们。',
+                l10n.closeActive(widget.activeTransfers),
                 style: TextStyle(color: colors.error),
               ),
               const SizedBox(height: 10),
             ],
             Text(
-              widget.trayReady
-                  ? '最小化到托盘后仍可接收文件，图标可能在右下角“^”菜单中。退出程序会停止接收。'
-                  : '系统托盘暂时不可用。退出程序会停止接收文件。',
+              widget.trayReady ? l10n.closeMessage : l10n.closeMessageNoTray,
             ),
             if (widget.trayReady) ...[
               const SizedBox(height: 8),
@@ -268,8 +292,8 @@ class _CloseDialogState extends State<_CloseDialog> {
                 controlAffinity: ListTileControlAffinity.leading,
                 value: _remember,
                 onChanged: (value) => setState(() => _remember = value!),
-                title: const Text('记住我的选择'),
-                subtitle: const Text('可在“设置”中更改'),
+                title: Text(l10n.rememberChoice),
+                subtitle: Text(l10n.rememberHint),
               ),
             ],
           ],
@@ -278,17 +302,17 @@ class _CloseDialogState extends State<_CloseDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
+          child: Text(l10n.cancel),
         ),
         TextButton(
           onPressed: () => _choose(CloseBehavior.exit),
-          child: const Text('退出程序'),
+          child: Text(l10n.exitApp),
         ),
         if (widget.trayReady)
           FilledButton.icon(
             onPressed: () => _choose(CloseBehavior.tray),
             icon: const Icon(Icons.expand_more),
-            label: const Text('最小化到托盘'),
+            label: Text(l10n.minimizeToTray),
           ),
       ],
     );

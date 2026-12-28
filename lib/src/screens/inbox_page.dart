@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../controller/lan_drop_controller.dart';
+import '../l10n/l10n.dart';
 import '../models/transfer_group.dart';
 import '../models/transfer_item.dart';
 import '../services/history_store.dart';
@@ -21,16 +22,17 @@ class InboxPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final history = controller.history;
+    final l10n = context.l10n;
     return PageFrame(
-      title: '收件箱',
+      title: l10n.navInbox,
       subtitle: history.isEmpty
-          ? '按设备和发送批次整理最近的 ${HistoryStore.maximumItems} 条记录'
-          : '最近 ${history.length} 条收发记录，按设备和批次整理',
+          ? l10n.inboxSubtitleEmpty(HistoryStore.maximumItems)
+          : l10n.inboxSubtitle(history.length),
       child: history.isEmpty
-          ? const EmptyCard(
+          ? EmptyCard(
               icon: Icons.inbox_outlined,
-              title: '还没有内容',
-              message: '收到的文件和文字会出现在这里。',
+              title: l10n.inboxEmptyTitle,
+              message: l10n.inboxEmptyMessage,
             )
           : TransferInboxContent(
               history: history,
@@ -92,6 +94,7 @@ class _DeviceHistoryCardState extends State<_DeviceHistoryCard> {
   @override
   Widget build(BuildContext context) {
     final group = widget.group;
+    final l10n = context.l10n;
     final hidden = group.batches.length - _visible;
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -99,22 +102,24 @@ class _DeviceHistoryCardState extends State<_DeviceHistoryCard> {
         initiallyExpanded: true,
         maintainState: true,
         shape: const Border(),
-        leading: CircleAvatar(
-          child: Icon(
-            group.peerId.startsWith('web')
-                ? Icons.language
-                : platformIcon(widget.platform),
-          ),
+        leading: IconTile(
+          size: 42,
+          icon: group.peerId.startsWith('web')
+              ? Icons.language
+              : platformIcon(widget.platform),
         ),
         title: Text(
-          group.peerName,
-          style: Theme.of(
-            context,
-          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          group.peerId == TransferItem.sharedWithBrowsersId
+              ? l10n.webPeerName
+              : group.peerName,
+          style: Theme.of(context).textTheme.titleMedium,
         ),
         subtitle: Text(
-          '${group.batches.length} 次传输 · ${group.itemCount} 项 · '
-          '${formatTime(group.latest)}',
+          [
+            l10n.groupTransfers(group.batches.length),
+            l10n.groupItems(group.itemCount),
+            formatTime(l10n, group.latest),
+          ].join(' · '),
         ),
         children: [
           Padding(
@@ -131,7 +136,7 @@ class _DeviceHistoryCardState extends State<_DeviceHistoryCard> {
                   TextButton(
                     onPressed: () =>
                         setState(() => _visible += _batchesPerStep),
-                    child: Text('显示更早的 $hidden 次传输'),
+                    child: Text(l10n.showEarlier(hidden)),
                   ),
               ],
             ),
@@ -151,6 +156,7 @@ class _TransferBatchCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final l10n = context.l10n;
     final images = batch.items.where(isImageTransfer).toList();
     final texts = batch.items.where((item) => item.kind == TransferKind.text);
     final files = batch.items.where(
@@ -167,8 +173,8 @@ class _TransferBatchCard extends StatelessWidget {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: colors.outlineVariant),
       ),
       child: Padding(
@@ -183,23 +189,33 @@ class _TransferBatchCard extends StatelessWidget {
                       ? Icons.south_west_rounded
                       : Icons.north_east_rounded,
                   size: 18,
-                  color: colors.primary,
+                  color: received ? colors.secondary : colors.primary,
                 ),
-                const SizedBox(width: 7),
+                const SizedBox(width: 9),
                 Expanded(
-                  child: Text(
-                    '${received ? '收到' : '已发送'} ${batch.items.length} 项',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  // Side by side while there is room, otherwise two lines.
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    children: [
+                      Text(
+                        received
+                            ? l10n.receivedCount(batch.items.length)
+                            : l10n.sentCount(batch.items.length),
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      Text(
+                        [
+                          formatTime(l10n, batch.latest),
+                          if (totalBytes > 0) formatBytes(totalBytes),
+                        ].join(' · '),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                Text(
-                  [
-                    formatTime(batch.latest),
-                    if (totalBytes > 0) formatBytes(totalBytes),
-                  ].join(' · '),
-                  style: theme.textTheme.bodySmall,
                 ),
                 if (Platform.isWindows && folderItem != null)
                   _RevealButton(item: folderItem),
@@ -228,7 +244,7 @@ class _RevealButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IconButton(
-      tooltip: '打开所在文件夹',
+      tooltip: context.l10n.openFolder,
       visualDensity: VisualDensity.compact,
       onPressed: () =>
           runGuarded(context, () => revealInExplorer(item.filePath!)),
@@ -347,7 +363,7 @@ class _PhotoTile extends StatelessWidget {
                     vertical: 3,
                   ),
                   child: Text(
-                    item.fileName ?? '图片',
+                    item.fileName ?? context.l10n.photo,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: Colors.white, fontSize: 11),
@@ -411,10 +427,10 @@ class _BatchTextItem extends StatelessWidget {
             child: Text(text, maxLines: 6, overflow: TextOverflow.ellipsis),
           ),
           IconButton(
-            tooltip: '复制',
+            tooltip: context.l10n.copy,
             onPressed: () => runGuarded(context, () async {
               await Clipboard.setData(ClipboardData(text: text));
-              if (context.mounted) showMessage(context, '已复制');
+              if (context.mounted) showMessage(context, context.l10n.copied);
             }),
             icon: const Icon(Icons.copy, size: 20),
           ),
@@ -431,27 +447,30 @@ class _BatchFileItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final filePath = item.filePath;
     final exists = filePath != null && File(filePath).existsSync();
     final size = item.size == null ? null : formatBytes(item.size);
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
-      leading: const CircleAvatar(
-        child: Icon(Icons.insert_drive_file_outlined, size: 20),
+      leading: IconTile(
+        icon: Icons.insert_drive_file_outlined,
+        size: 38,
+        incoming: item.direction == TransferDirection.received,
       ),
       title: Text(
-        item.fileName ?? '文件',
+        item.fileName ?? l10n.file,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: Text([?size, if (!exists) '文件已移动或删除'].join(' · ')),
+      subtitle: Text([?size, if (!exists) l10n.fileGone].join(' · ')),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (Platform.isWindows && filePath != null) _RevealButton(item: item),
           IconButton(
-            tooltip: '打开文件',
+            tooltip: l10n.openFile,
             onPressed: exists ? () => _open(context, filePath) : null,
             icon: const Icon(Icons.open_in_new),
           ),
@@ -461,15 +480,17 @@ class _BatchFileItem extends StatelessWidget {
   }
 
   Future<void> _open(BuildContext context, String filePath) async {
+    final l10n = context.l10n;
     if (item.direction == TransferDirection.received &&
         isProgramFile(filePath)) {
       final confirmed = await confirm(
         context,
-        title: '运行这个程序？',
-        message:
-            '${item.fileName} 是来自 ${item.peerName} 的可执行文件。'
-            '只有在你信任它的来源时才打开。',
-        action: '打开',
+        title: l10n.runProgramTitle,
+        message: l10n.runProgramMessage(
+          item.fileName ?? l10n.file,
+          item.peerName,
+        ),
+        action: l10n.open,
       );
       if (!confirmed || !context.mounted) return;
     }
@@ -494,12 +515,12 @@ Future<void> _showImageGallery(
                 children: [
                   Expanded(
                     child: Text(
-                      '${images.length} 张照片',
+                      context.l10n.photoCount(images.length),
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
                   IconButton(
-                    tooltip: '关闭',
+                    tooltip: context.l10n.close,
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close),
                   ),

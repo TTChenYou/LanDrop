@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import '../utils/user_error.dart';
+
 /// The files behind a drop, with folders replaced by the files inside them.
 class DroppedFiles {
   const DroppedFiles({required this.paths, required this.totalBytes});
@@ -15,7 +17,7 @@ class DroppedFiles {
 
     Future<void> add(File file) async {
       if (paths.length >= maximumFiles) {
-        throw const FormatException('一次最多发送 $maximumFiles 个文件，请先压缩成一个文件');
+        throw UserError((l10n) => l10n.errorTooManyFiles(maximumFiles));
       }
       totalBytes += await file.length();
       paths.add(file.path);
@@ -35,7 +37,7 @@ class DroppedFiles {
           break;
       }
     }
-    if (paths.isEmpty) throw const FormatException('没有可以发送的文件');
+    if (paths.isEmpty) throw UserError((l10n) => l10n.errorNothingToSend);
     return DroppedFiles(paths: paths, totalBytes: totalBytes);
   }
 }

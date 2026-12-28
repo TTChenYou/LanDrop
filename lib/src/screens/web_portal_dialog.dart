@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../controller/lan_drop_controller.dart';
+import '../l10n/l10n.dart';
 import '../services/local_network.dart';
 import '../widgets/common.dart';
 import '../widgets/feedback.dart';
@@ -42,7 +43,7 @@ class _WebPortalDialogState extends State<_WebPortalDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('扫码配对与网页传输'),
+      title: Text(context.l10n.webDialogTitle),
       content: SizedBox(
         width: 560,
         child: SingleChildScrollView(
@@ -64,20 +65,22 @@ class _WebPortalDialogState extends State<_WebPortalDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('关闭'),
+          child: Text(context.l10n.close),
         ),
       ],
     );
   }
 
   List<Widget> _qrSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
     final addresses = _controller.localAddresses;
     if (addresses.isEmpty) {
-      return const [
+      return [
         EmptyCard(
           icon: Icons.wifi_off,
-          title: '没有可用的局域网地址',
-          message: '连接 Wi‑Fi 或有线局域网后，二维码会自动出现。',
+          title: l10n.noAddressTitle,
+          message: l10n.noAddressMessage,
         ),
       ];
     }
@@ -86,22 +89,34 @@ class _WebPortalDialogState extends State<_WebPortalDialog> {
         : addresses.first;
     final url = _controller.webPortalUrl(selected.address);
     return [
-      const Text('手机连接同一个 Wi‑Fi 后，用系统相机扫描二维码即可完成配对。'),
+      Text(l10n.scanInstruction),
+      if (_controller.offersAndroidApp) ...[
+        const SizedBox(height: 6),
+        Text(
+          l10n.androidAppHint,
+          style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+        ),
+      ],
       const SizedBox(height: 14),
       if (addresses.length > 1) ...[
         DropdownButtonFormField<LocalAddress>(
           key: ValueKey(selected),
           initialValue: selected,
-          decoration: const InputDecoration(
-            labelText: '电脑局域网 IP',
-            helperText: '手机打不开网页时，换一个与手机同网段的地址',
-            prefixIcon: Icon(Icons.lan_outlined),
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: l10n.computerIp,
+            helperText: l10n.computerIpHelp,
+            helperMaxLines: 3,
+            prefixIcon: const Icon(Icons.lan_outlined),
           ),
           items: [
             for (final item in addresses)
               DropdownMenuItem(
                 value: item,
-                child: Text('${item.address}（${item.interfaceName}）'),
+                child: Text(
+                  '${item.address} · ${item.interfaceName}',
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
           ],
           onChanged: (value) => setState(() => _selected = value),
@@ -109,19 +124,23 @@ class _WebPortalDialogState extends State<_WebPortalDialog> {
         const SizedBox(height: 14),
       ],
       Center(
-        child: QrImageView(
-          data: url,
-          size: 258,
-          padding: const EdgeInsets.all(10),
-          backgroundColor: Colors.white,
-          errorCorrectionLevel: QrErrorCorrectLevel.M,
+        // Always dark on white: many cameras cannot read inverted codes.
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: QrImageView(
+            data: url,
+            size: 258,
+            padding: const EdgeInsets.all(16),
+            backgroundColor: Colors.white,
+            errorCorrectionLevel: QrErrorCorrectLevel.M,
+          ),
         ),
       ),
       const SizedBox(height: 10),
       SelectableText(
         url,
         textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.bodySmall,
+        style: theme.textTheme.bodySmall,
       ),
       const SizedBox(height: 8),
       Wrap(
@@ -131,15 +150,15 @@ class _WebPortalDialogState extends State<_WebPortalDialog> {
           TextButton.icon(
             onPressed: () => runGuarded(context, () async {
               await Clipboard.setData(ClipboardData(text: url));
-              if (context.mounted) showMessage(context, '网页地址已复制');
+              if (context.mounted) showMessage(context, l10n.addressCopied);
             }),
             icon: const Icon(Icons.copy),
-            label: const Text('复制地址'),
+            label: Text(l10n.copyAddress),
           ),
           TextButton.icon(
             onPressed: _controller.regenerateWebPairing,
             icon: const Icon(Icons.refresh),
-            label: const Text('更新二维码'),
+            label: Text(l10n.renewQr),
           ),
         ],
       ),
@@ -150,16 +169,16 @@ class _WebPortalDialogState extends State<_WebPortalDialog> {
     final clients = _controller.onlineWebClients;
     return [
       Text(
-        '网页连接 · ${clients.length} 个在线',
+        context.l10n.webClientsTitle(clients.length),
         style: Theme.of(context).textTheme.titleMedium,
       ),
       const SizedBox(height: 8),
-      if (clients.isEmpty) const Text('扫码后，手机浏览器会显示在这里。'),
+      if (clients.isEmpty) Text(context.l10n.webClientsEmpty),
       for (final client in clients)
         ListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.language),
+          leading: const IconTile(icon: Icons.language, size: 36),
           title: Text(client.name),
           subtitle: Text(client.host),
         ),
@@ -169,16 +188,17 @@ class _WebPortalDialogState extends State<_WebPortalDialog> {
   List<Widget> _shareSection(BuildContext context) {
     final busy = _controller.busy;
     final shareCount = _controller.webShares.length;
+    final l10n = context.l10n;
     return [
-      Text('电脑共享到手机网页', style: Theme.of(context).textTheme.titleMedium),
+      Text(l10n.shareTitle, style: Theme.of(context).textTheme.titleMedium),
       const SizedBox(height: 10),
       TextField(
         controller: _shareText,
         minLines: 2,
         maxLines: 5,
-        decoration: const InputDecoration(
-          labelText: '共享文字',
-          hintText: '手机网页会自动刷新并显示',
+        decoration: InputDecoration(
+          labelText: l10n.shareTextLabel,
+          hintText: l10n.shareTextHint,
         ),
       ),
       const SizedBox(height: 10),
@@ -189,18 +209,18 @@ class _WebPortalDialogState extends State<_WebPortalDialog> {
           FilledButton.icon(
             onPressed: busy ? null : _sendText,
             icon: const Icon(Icons.text_snippet_outlined),
-            label: const Text('共享文字'),
+            label: Text(l10n.shareText),
           ),
           OutlinedButton.icon(
             onPressed: busy ? null : _sendFiles,
             icon: const Icon(Icons.attach_file),
-            label: const Text('共享文件'),
+            label: Text(l10n.shareFiles),
           ),
           if (shareCount > 0)
             TextButton.icon(
               onPressed: _controller.clearWebShares,
               icon: const Icon(Icons.delete_sweep_outlined),
-              label: Text('停止共享 $shareCount 项'),
+              label: Text(l10n.stopSharing(shareCount)),
             ),
         ],
       ),

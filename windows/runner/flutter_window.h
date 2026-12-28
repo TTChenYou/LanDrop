@@ -19,6 +19,10 @@ class FlutterWindow : public Win32Window {
   FlutterWindow(const flutter::DartProject& project, bool start_hidden);
   virtual ~FlutterWindow();
 
+  // Returns the main window of a running LanDrop, or null. The title cannot be
+  // used for this because it depends on the language.
+  static HWND FindRunning();
+
   // Posted by a second instance to bring this window forward.
   static UINT ActivateMessage();
 

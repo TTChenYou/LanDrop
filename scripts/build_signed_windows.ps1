@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$PfxPath,
 
-    [string]$Version = "0.5.0",
+    [string]$Version = "0.6.0",
     [Security.SecureString]$PfxPassword,
     [string]$PasswordEnvironmentVariable = "LANDROP_PFX_PASSWORD"
 )

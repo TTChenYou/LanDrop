@@ -7,6 +7,7 @@ class PairRecord {
     required this.lastPort,
     this.outgoingToken,
     this.incomingTokenHash,
+    this.supportsVerify = false,
   });
 
   final String peerId;
@@ -21,6 +22,9 @@ class PairRecord {
   /// SHA-256 of the token this device issued after the peer entered our code.
   final String? incomingTokenHash;
 
+  /// The peer has proven its identity once, so it must do so every time.
+  final bool supportsVerify;
+
   bool get canSend => outgoingToken?.isNotEmpty == true;
   bool get peerCanSend => incomingTokenHash?.isNotEmpty == true;
   bool get isMutual => canSend && peerCanSend;
@@ -32,8 +36,7 @@ class PairRecord {
     int? lastPort,
     String? outgoingToken,
     String? incomingTokenHash,
-    bool clearOutgoingToken = false,
-    bool clearIncomingTokenHash = false,
+    bool? supportsVerify,
   }) {
     return PairRecord(
       peerId: peerId,
@@ -41,12 +44,9 @@ class PairRecord {
       peerPlatform: peerPlatform ?? this.peerPlatform,
       lastHost: lastHost ?? this.lastHost,
       lastPort: lastPort ?? this.lastPort,
-      outgoingToken: clearOutgoingToken
-          ? null
-          : outgoingToken ?? this.outgoingToken,
-      incomingTokenHash: clearIncomingTokenHash
-          ? null
-          : incomingTokenHash ?? this.incomingTokenHash,
+      outgoingToken: outgoingToken ?? this.outgoingToken,
+      incomingTokenHash: incomingTokenHash ?? this.incomingTokenHash,
+      supportsVerify: supportsVerify ?? this.supportsVerify,
     );
   }
 
@@ -58,6 +58,7 @@ class PairRecord {
     'lastPort': lastPort,
     'outgoingToken': outgoingToken,
     'incomingTokenHash': incomingTokenHash,
+    'supportsVerify': supportsVerify,
   };
 
   factory PairRecord.fromJson(Map<String, Object?> json) {
@@ -69,6 +70,7 @@ class PairRecord {
       lastPort: (json['lastPort']! as num).toInt(),
       outgoingToken: json['outgoingToken'] as String?,
       incomingTokenHash: json['incomingTokenHash'] as String?,
+      supportsVerify: json['supportsVerify'] == true,
     );
   }
 }

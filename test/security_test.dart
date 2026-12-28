@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lan_drop/src/utils/security.dart';
 
@@ -25,7 +27,33 @@ void main() {
     });
   });
 
+  test('identity proof depends on every input', () {
+    String proof({
+      String hash = 'hash',
+      PeerProofRole role = PeerProofRole.client,
+      String nonce = 'nonce',
+      String address = '192.168.1.5',
+    }) =>
+        peerProof(tokenHash: hash, role: role, nonce: nonce, address: address);
+    final variants = {
+      proof(),
+      proof(hash: 'other'),
+      proof(role: PeerProofRole.server),
+      proof(nonce: 'other'),
+      proof(address: '192.168.1.6'),
+    };
+    expect(variants, hasLength(5));
+    expect(proof(), proof());
+  });
+
   group('received file names', () {
+    test('respects byte limits without cutting a character in half', () {
+      final name = sanitizeFileName('${'文件😀' * 60}.jpeg', maximumBytes: 220);
+      expect(utf8.encode(name).length, lessThanOrEqualTo(220));
+      expect(name, endsWith('.jpeg'));
+      expect(utf8.decode(utf8.encode(name)), name);
+    });
+
     test('removes traversal and Windows special characters', () {
       expect(sanitizeFileName('../../secret?.jpg'), 'secret_.jpg');
       expect(sanitizeFileName(r'C:\temp\photo.png'), 'photo.png');

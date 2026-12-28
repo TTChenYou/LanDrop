@@ -31,6 +31,7 @@ internal static class Program
         {
             if (!ownsMutex)
             {
+                if (ActivateRunningApplication()) return 0;
                 MessageBox.Show(
                     "LanDrop 已经在运行，请查看窗口或右下角系统托盘。",
                     "近传 LanDrop",
@@ -58,6 +59,7 @@ internal static class Program
                     FileName = appExecutable,
                     WorkingDirectory = versionRoot,
                     UseShellExecute = false,
+                    Arguments = startHidden ? "--start-hidden" : String.Empty,
                     WindowStyle = startHidden
                         ? ProcessWindowStyle.Hidden
                         : ProcessWindowStyle.Normal
@@ -81,6 +83,26 @@ internal static class Program
                     MessageBoxIcon.Error);
                 return 1;
             }
+        }
+    }
+
+    // Starting the application again makes the running one show its window.
+    private static bool ActivateRunningApplication()
+    {
+        string executable = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "LanDrop",
+            "app-" + AppVersion,
+            ExecutableName);
+        if (!File.Exists(executable)) return false;
+        try
+        {
+            using (Process.Start(executable)) { }
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 

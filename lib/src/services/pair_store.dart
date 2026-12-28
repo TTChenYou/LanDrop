@@ -20,41 +20,48 @@ class PairStore {
     _records.clear();
     final encoded = await _secureStorage.read(key: _key);
     if (encoded == null || encoded.isEmpty) return;
+    final List<dynamic> values;
     try {
-      final values = jsonDecode(encoded) as List<dynamic>;
-      for (final value in values) {
+      values = jsonDecode(encoded) as List<dynamic>;
+    } on Object {
+      // A corrupt entry must not prevent the app from starting.
+      await _secureStorage.delete(key: _key);
+      return;
+    }
+    for (final value in values) {
+      try {
         final record = PairRecord.fromJson(
           Map<String, Object?>.from(value as Map),
         );
         _records[record.peerId] = record;
+      } on Object {
+        // Keep the remaining pairings when a single record is unreadable.
       }
-    } on Object {
-      // A corrupt preferences entry must not prevent the app from starting.
-      await _secureStorage.delete(key: _key);
     }
   }
 
-  Future<void> put(PairRecord record) async {
+  Future<void> put(PairRecord record) {
     _records[record.peerId] = record;
-    await _save();
+    return _save();
   }
 
-  Future<void> remove(String peerId) async {
+  /// Applies [change] to the current record, if the device is still paired.
+  Future<void> update(String peerId, PairRecord Function(PairRecord) change) {
+    final record = _records[peerId];
+    return record == null ? Future.value() : put(change(record));
+  }
+
+  Future<void> remove(String peerId) {
     _records.remove(peerId);
-    await _save();
+    return _save();
   }
 
-  Future<void> _save() async {
-    _saveTail = _saveTail
-        .onError((_, _) {
-          // A later write should still run if an earlier platform write failed.
-        })
-        .then((_) async {
-          final value = jsonEncode(
-            _records.values.map((item) => item.toJson()).toList(),
-          );
-          await _secureStorage.write(key: _key, value: value);
-        });
-    await _saveTail;
+  Future<void> _save() {
+    return _saveTail = _saveTail.then((_) {}, onError: (_) {}).then((_) async {
+      final value = jsonEncode(
+        _records.values.map((item) => item.toJson()).toList(),
+      );
+      await _secureStorage.write(key: _key, value: value);
+    });
   }
 }

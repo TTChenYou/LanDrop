@@ -5,7 +5,7 @@ class DeviceEndpoint {
     required this.platform,
     required this.host,
     required this.port,
-    required this.lastSeen,
+    this.isOnline = true,
   });
 
   final String id;
@@ -13,25 +13,22 @@ class DeviceEndpoint {
   final String platform;
   final String host;
   final int port;
-  final DateTime lastSeen;
 
-  bool get isOnline =>
-      DateTime.now().difference(lastSeen) < const Duration(seconds: 12);
+  /// False for a paired device that discovery does not currently see.
+  final bool isOnline;
 
-  DeviceEndpoint copyWith({
-    String? name,
-    String? platform,
-    String? host,
-    int? port,
-    DateTime? lastSeen,
-  }) {
-    return DeviceEndpoint(
-      id: id,
-      name: name ?? this.name,
-      platform: platform ?? this.platform,
-      host: host ?? this.host,
-      port: port ?? this.port,
-      lastSeen: lastSeen ?? this.lastSeen,
-    );
-  }
+  String get address => '$host:$port';
+
+  @override
+  bool operator ==(Object other) =>
+      other is DeviceEndpoint &&
+      other.id == id &&
+      other.name == name &&
+      other.platform == platform &&
+      other.host == host &&
+      other.port == port &&
+      other.isOnline == isOnline;
+
+  @override
+  int get hashCode => Object.hash(id, name, platform, host, port, isOnline);
 }

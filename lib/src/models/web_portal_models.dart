@@ -8,13 +8,15 @@ class WebClientInfo {
     required this.lastSeen,
   });
 
+  /// The page polls every three seconds while it is visible.
+  static const onlineWindow = Duration(seconds: 15);
+
   final String id;
   final String name;
   final String host;
   final DateTime lastSeen;
 
-  bool get isOnline =>
-      DateTime.now().difference(lastSeen) < const Duration(seconds: 15);
+  bool get isOnline => DateTime.now().difference(lastSeen) < onlineWindow;
 }
 
 class WebShareItem {

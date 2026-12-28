@@ -25,3 +25,11 @@ String platformLabel(String value) {
     _ => value,
   };
 }
+
+String formatDuration(Duration value) {
+  if (value.inSeconds < 60) return '${value.inSeconds} 秒';
+  if (value.inMinutes < 60) {
+    return '${value.inMinutes} 分 ${value.inSeconds % 60} 秒';
+  }
+  return '${value.inHours} 小时 ${value.inMinutes % 60} 分';
+}

@@ -1,7 +1,7 @@
 name: lan_drop
 description: A private, cross-platform LAN file and text transfer app.
 publish_to: "none"
-version: 0.5.0+5
+version: 0.6.0+6
 
 environment:
   sdk: ">=3.9.0 <4.0.0"
@@ -34,3 +34,4 @@ flutter:
     - assets/app_icon.ico
     - assets/tray_icon.ico
     - assets/landrop_icon.png
+    - assets/web/

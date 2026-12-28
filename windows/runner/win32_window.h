@@ -7,6 +7,9 @@
 #include <memory>
 #include <string>
 
+// Window class shared by all top-level windows, used to find a running instance.
+inline constexpr wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+
 // A class abstraction for a high DPI-aware Win32 Window. Intended to be
 // inherited from by classes that wish to specialize with custom
 // rendering and input handling

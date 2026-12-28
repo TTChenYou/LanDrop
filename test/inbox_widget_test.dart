@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lan_drop/src/models/transfer_item.dart';
-import 'package:lan_drop/src/screens/home_screen.dart';
+import 'package:lan_drop/src/screens/inbox_page.dart';
 
 void main() {
   testWidgets('renders device groups and a multi-photo album batch', (

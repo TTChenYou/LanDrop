@@ -1,78 +1,71 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lan_drop/src/models/local_identity.dart';
-import 'package:lan_drop/src/models/transfer_item.dart';
-import 'package:lan_drop/src/services/pair_store.dart';
-import 'package:lan_drop/src/services/storage_service.dart';
 import 'package:lan_drop/src/services/transfer_server.dart';
+import 'package:lan_drop/src/services/web_assets.dart';
+
+import 'support/peer.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  // These are loopback integration tests for the real embedded HTTP server.
-  // Flutter's test binding otherwise replaces HttpClient with a fixed 400
-  // response implementation.
-  HttpOverrides.global = null;
+  useRealNetwork();
 
+  late TestPeer computer;
   late TransferServer server;
   late HttpClient client;
-  late Completer<TransferItem> received;
-  late Directory inbox;
 
   setUp(() async {
-    FlutterSecureStorage.setMockInitialValues({});
-    final pairStore = PairStore(const FlutterSecureStorage());
-    await pairStore.load();
-    inbox = await Directory.systemTemp.createTemp('landrop-web-test-');
-    received = Completer<TransferItem>();
-    server = TransferServer(
-      pairStore: pairStore,
-      storage: StorageService(inbox: inbox),
-      identityProvider: () => const LocalIdentity(
-        id: 'computer-1',
-        name: 'Office PC',
-        platform: 'windows',
-      ),
-      pairCodeProvider: () => '1234',
-      webPairKeyProvider: () => 'qr-secret',
-    )..onTransferReceived = received.complete;
-    await server.start();
+    computer = await TestPeer.start(
+      'computer',
+      webAssets: await loadWebAssets(rootBundle),
+    );
+    server = computer.server;
     client = HttpClient();
+    addTearDown(() => client.close(force: true));
   });
 
-  tearDown(() async {
-    client.close(force: true);
-    await server.stop();
-    await inbox.delete(recursive: true);
-  });
-
-  test('web page pairs with QR key and transfers text', () async {
-    final pageRequest = await client.getUrl(_serverUri(server, '/'));
-    final pageResponse = await pageRequest.close();
-    final page = await utf8.decodeStream(pageResponse);
-    expect(pageResponse.statusCode, HttpStatus.ok);
-    expect(page, contains('近传 LanDrop'));
-    expect(page, contains('/web/api/pair'));
-
-    final pairJson = await _postJson(client, server.port, '/web/api/pair', {
+  Future<String> pairBrowser() async {
+    final json = await _postJson(client, server.port, '/web/api/pair', {
       'key': 'qr-secret',
       'id': 'browser-1',
       'name': 'iPhone 浏览器',
     });
-    final token = pairJson['token']! as String;
-    expect(token, isNotEmpty);
+    return json['token']! as String;
+  }
 
-    server.shareWebText('from computer');
-    final itemsRequest = await client.getUrl(
-      _serverUri(server, '/web/api/items'),
+  Future<HttpClientResponse> get(
+    String path, {
+    String? token,
+    String? range,
+  }) async {
+    final request = await client.getUrl(_serverUri(server, path));
+    if (token != null) _authorize(request, token);
+    if (range != null) request.headers.set('range', range);
+    return request.close();
+  }
+
+  test('serves the page with a strict content security policy', () async {
+    final page = await get('/');
+    expect(page.statusCode, HttpStatus.ok);
+    expect(
+      page.headers.value('content-security-policy'),
+      allOf(contains("script-src 'self'"), isNot(contains('unsafe-inline'))),
     );
-    _authorize(itemsRequest, token);
-    final itemsResponse = await itemsRequest.close();
-    final items = await _readJson(itemsResponse);
-    expect(itemsResponse.statusCode, HttpStatus.ok);
+    final html = await utf8.decodeStream(page);
+    expect(html, contains('近传 LanDrop'));
+    for (final path in ['/web/app.js', '/web/style.css']) {
+      expect(html, contains(path));
+      expect((await get(path)).statusCode, HttpStatus.ok);
+    }
+    final script = await utf8.decodeStream(await get('/web/app.js'));
+    expect(script, contains('/web/api/pair'));
+  });
+
+  test('pairs with the QR key and transfers text both ways', () async {
+    final token = await pairBrowser();
+    server.shareWebText('from computer');
+    final items = await _readJson(await get('/web/api/items', token: token));
     expect(
       (items['items']! as List).single,
       containsPair('text', 'from computer'),
@@ -88,32 +81,29 @@ void main() {
     expect(textResponse.statusCode, HttpStatus.ok);
     await textResponse.drain<void>();
 
-    final item = await received.future.timeout(const Duration(seconds: 2));
-    expect(item.text, 'from phone');
-    expect(item.peerName, 'iPhone 浏览器');
+    expect(computer.received.single.text, 'from phone');
+    expect(computer.received.single.peerName, 'iPhone 浏览器');
     expect(server.webClients.single.isOnline, isTrue);
   });
 
   test('invalid QR key is rejected', () async {
-    final request = await client.postUrl(_serverUri(server, '/web/api/pair'));
-    request.headers.contentType = ContentType.json;
-    request.write(
-      jsonEncode({'key': 'wrong-key', 'id': 'browser-2', 'name': 'Browser'}),
-    );
-    final response = await request.close();
-    final json = await _readJson(response);
-    expect(response.statusCode, HttpStatus.forbidden);
+    final json = await _postJson(client, server.port, '/web/api/pair', {
+      'key': 'wrong-key',
+      'id': 'browser-2',
+      'name': 'Browser',
+    });
     expect(json['error'], 'invalid_qr');
   });
 
-  test('browser uploads and downloads files', () async {
-    final pairJson = await _postJson(client, server.port, '/web/api/pair', {
-      'key': 'qr-secret',
-      'id': 'browser-1',
-      'name': 'iPhone 浏览器',
-    });
-    final token = pairJson['token']! as String;
+  test('a new QR code ends existing sessions', () async {
+    final token = await pairBrowser();
+    server.revokeWebSessions();
+    final response = await get('/web/api/items', token: token);
+    expect(response.statusCode, HttpStatus.unauthorized);
+  });
 
+  test('browser uploads and downloads files', () async {
+    final token = await pairBrowser();
     final upload = await client.postUrl(_serverUri(server, '/web/api/upload'));
     _authorize(upload, token);
     upload.headers.contentType = ContentType.text;
@@ -127,9 +117,7 @@ void main() {
     expect(uploadResponse.statusCode, HttpStatus.ok);
     await uploadResponse.drain<void>();
 
-    final receivedFile = await received.future.timeout(
-      const Duration(seconds: 2),
-    );
+    final receivedFile = computer.received.single;
     expect(receivedFile.fileName, '手机资料.txt');
     expect(receivedFile.batchId, 'phone-batch-1');
     expect(
@@ -137,19 +125,54 @@ void main() {
       'hello from phone',
     );
 
-    final sharedFile = File('${inbox.path}${Platform.pathSeparator}电脑资料.txt');
-    await sharedFile.writeAsString('hello from computer');
     final share = await server.shareWebFile(
-      sharedFile,
+      await computer.createFile('电脑资料.txt', text: 'hello from computer'),
       batchId: 'computer-batch-1',
     );
-    final download = await client.getUrl(
-      _serverUri(server, '/web/api/file/${share.id}'),
+    final download = await get('/web/api/file/${share.id}', token: token);
+    expect(download.statusCode, HttpStatus.ok);
+    expect(await utf8.decodeStream(download), 'hello from computer');
+  });
+
+  test('download links work without headers and can be resumed', () async {
+    final token = await pairBrowser();
+    final share = await server.shareWebFile(
+      await computer.createFile('电脑资料.txt', text: '0123456789'),
+      batchId: 'batch',
     );
-    _authorize(download, token);
-    final downloadResponse = await download.close();
-    expect(downloadResponse.statusCode, HttpStatus.ok);
-    expect(await utf8.decodeStream(downloadResponse), 'hello from computer');
+    final request = await client.postUrl(_serverUri(server, '/web/api/ticket'));
+    _authorize(request, token);
+    request.write(jsonEncode({'id': share.id}));
+    final url = (await _readJson(await request.close()))['url']! as String;
+
+    final full = await get(url);
+    expect(full.statusCode, HttpStatus.ok);
+    expect(full.contentLength, 10);
+    expect(full.headers.value('content-disposition'), startsWith('attachment'));
+    expect(await utf8.decodeStream(full), '0123456789');
+
+    final expected = {
+      'bytes=4-': '456789',
+      'bytes=2-4': '234',
+      'bytes=-3': '789',
+      'bytes=5-500': '56789',
+    };
+    for (final MapEntry(key: range, value: content) in expected.entries) {
+      final part = await get(url, range: range);
+      expect(part.statusCode, HttpStatus.partialContent, reason: range);
+      expect(await utf8.decodeStream(part), content, reason: range);
+    }
+    expect(
+      (await get(url, range: 'bytes=10-')).statusCode,
+      HttpStatus.requestedRangeNotSatisfiable,
+    );
+
+    expect(
+      (await get('/web/download/wrong')).statusCode,
+      HttpStatus.unauthorized,
+    );
+    server.revokeWebSessions();
+    expect((await get(url)).statusCode, HttpStatus.unauthorized);
   });
 }
 

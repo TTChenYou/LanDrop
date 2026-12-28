@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:mime/mime.dart';
 import 'package:path/path.dart' as path;
@@ -10,16 +8,37 @@ import '../models/local_identity.dart';
 import '../models/pair_record.dart';
 import '../models/transfer_item.dart';
 import '../models/web_portal_models.dart';
+import '../utils/friendly_error.dart';
 import '../utils/security.dart';
 import 'network_constants.dart';
 import 'pair_store.dart';
+import 'server/file_download.dart';
+import 'server/file_receiver.dart';
+import 'server/http_support.dart';
+import 'server/pairing_guard.dart';
+import 'server/web_session_store.dart';
 import 'storage_service.dart';
-import 'web_portal_page.dart';
+import 'transfer_tracker.dart';
 
 typedef IdentityProvider = LocalIdentity Function();
 typedef PairCodeProvider = String Function();
 typedef WebPairKeyProvider = String Function();
 
+/// Static files of the browser page, keyed by request path.
+typedef WebAssets = Map<String, WebAsset>;
+
+class WebAsset {
+  const WebAsset(this.contentType, this.content);
+
+  final String contentType;
+  final String content;
+}
+
+/// The embedded HTTP server.
+///
+/// `/v1/*` is the native device API, everything else belongs to the browser
+/// page. This class owns routing and authentication; reading, writing and
+/// session bookkeeping live in `server/`.
 class TransferServer {
   TransferServer({
     required PairStore pairStore,
@@ -27,64 +46,84 @@ class TransferServer {
     required IdentityProvider identityProvider,
     required PairCodeProvider pairCodeProvider,
     required WebPairKeyProvider webPairKeyProvider,
+    required TransferTracker tracker,
+    this.webAssets = const {},
+    this.ports = const [
+      NetworkConstants.transferPort,
+      ...NetworkConstants.fallbackTransferPorts,
+    ],
+    PairingGuard? pairingGuard,
+    Duration stallTimeout = NetworkConstants.stallTimeout,
   }) : _pairStore = pairStore,
        _storage = storage,
        _identityProvider = identityProvider,
        _pairCodeProvider = pairCodeProvider,
-       _webPairKeyProvider = webPairKeyProvider;
+       _webPairKeyProvider = webPairKeyProvider,
+       _pairingGuard = pairingGuard ?? PairingGuard(),
+       _receiver = FileReceiver(
+         storage: storage,
+         tracker: tracker,
+         stallTimeout: stallTimeout,
+       );
+
+  static const _maximumShares = 50;
+  static const _maximumJsonBytes = 16 * 1024;
+  static const _maximumTextBytes =
+      NetworkConstants.maximumTextCharacters * 6 + 1024;
 
   final PairStore _pairStore;
   final StorageService _storage;
   final IdentityProvider _identityProvider;
   final PairCodeProvider _pairCodeProvider;
   final WebPairKeyProvider _webPairKeyProvider;
-  final Map<String, List<DateTime>> _pairAttempts = {};
-  final Map<String, _WebSession> _webSessions = {};
+  final PairingGuard _pairingGuard;
+  final FileReceiver _receiver;
+  final WebSessionStore _web = WebSessionStore();
   final List<WebShareItem> _webShares = [];
+
+  WebAssets webAssets;
+
+  /// Candidate ports; the first free one wins.
+  final List<int> ports;
 
   HttpServer? _server;
   StreamSubscription<HttpRequest>? _subscription;
 
   void Function(TransferItem item)? onTransferReceived;
   void Function()? onPairChanged;
+  void Function()? onPairingLocked;
   void Function()? onWebClientsChanged;
   void Function()? onWebSharesChanged;
 
   int get port => _server?.port ?? 0;
-
-  List<WebClientInfo> get webClients {
-    _pruneWebSessions();
-    final latest = <String, WebClientInfo>{};
-    for (final session in _webSessions.values) {
-      final item = WebClientInfo(
-        id: session.id,
-        name: session.name,
-        host: session.host,
-        lastSeen: session.lastSeen,
-      );
-      final previous = latest[item.id];
-      if (previous == null || item.lastSeen.isAfter(previous.lastSeen)) {
-        latest[item.id] = item;
-      }
-    }
-    return latest.values.toList()
-      ..sort((a, b) => b.lastSeen.compareTo(a.lastSeen));
-  }
-
+  bool get isPairingLocked => _pairingGuard.isLocked;
+  List<WebClientInfo> get webClients => _web.clients;
   List<WebShareItem> get webShares => List.unmodifiable(_webShares);
 
   Future<int> start() async {
     await stop();
-    _server = await HttpServer.bind(
-      InternetAddress.anyIPv4,
-      NetworkConstants.transferPort,
-      shared: false,
-    );
-    _subscription = _server!.listen(
+    final server = await _bind();
+    _server = server;
+    _subscription = server.listen(
       (request) => unawaited(_handleRequest(request)),
       onError: (_) {},
     );
-    return _server!.port;
+    return server.port;
+  }
+
+  Future<HttpServer> _bind() async {
+    SocketException? lastError;
+    for (final port in ports) {
+      try {
+        return await HttpServer.bind(InternetAddress.anyIPv4, port);
+      } on SocketException catch (error) {
+        lastError = error;
+      }
+    }
+    throw ServerStartException(
+      '无法监听端口 ${ports.join('、')}，可能被其他程序占用'
+      '（${lastError?.osError?.message ?? '未知原因'}）',
+    );
   }
 
   Future<void> stop() async {
@@ -92,9 +131,15 @@ class TransferServer {
     await _server?.close(force: true);
     _subscription = null;
     _server = null;
-    _webSessions.clear();
+    _web.clear();
     _webShares.clear();
   }
+
+  /// Call after the pairing code changed: earlier wrong guesses no longer count.
+  void resetPairingGuard() => _pairingGuard.reset();
+
+  // ---------------------------------------------------------------------------
+  // Sharing with browsers
 
   WebShareItem shareWebText(String text) {
     final item = WebShareItem(
@@ -112,7 +157,7 @@ class TransferServer {
     required String batchId,
   }) async {
     if (!await file.exists()) {
-      throw FileSystemException('文件不存在', file.path);
+      throw PathNotFoundException(file.path, const OSError(), '文件不存在');
     }
     final size = await file.length();
     if (size > NetworkConstants.maximumFileBytes) {
@@ -138,224 +183,82 @@ class TransferServer {
   }
 
   void revokeWebSessions() {
-    _webSessions.clear();
+    _web.clear();
     onWebClientsChanged?.call();
   }
 
   void _addWebShare(WebShareItem item) {
     _webShares.insert(0, item);
-    if (_webShares.length > 50) {
-      _webShares.removeRange(50, _webShares.length);
+    if (_webShares.length > _maximumShares) {
+      _webShares.removeRange(_maximumShares, _webShares.length);
     }
     onWebSharesChanged?.call();
   }
 
+  // ---------------------------------------------------------------------------
+  // Routing
+
   Future<void> _handleRequest(HttpRequest request) async {
     try {
-      final path = request.uri.path;
-      if (request.method == 'GET' && (path == '/' || path == '/web')) {
-        await _handleWebPage(request);
-      } else if (request.method == 'GET' && path == '/favicon.ico') {
-        request.response.statusCode = HttpStatus.noContent;
-        await request.response.close();
-      } else if (request.method == 'POST' && path == '/web/api/pair') {
-        await _handleWebPair(request);
-      } else if (request.method == 'GET' && path == '/web/api/info') {
-        await _handleWebInfo(request);
-      } else if (request.method == 'GET' && path == '/web/api/items') {
-        await _handleWebItems(request);
-      } else if (request.method == 'POST' && path == '/web/api/text') {
-        await _handleWebText(request);
-      } else if (request.method == 'POST' && path == '/web/api/upload') {
-        await _handleWebUpload(request);
-      } else if (request.method == 'GET' && path.startsWith('/web/api/file/')) {
-        await _handleWebDownload(request);
-      } else if (request.method == 'GET' && path == '/v1/info') {
-        await _handleInfo(request);
-      } else if (request.method == 'POST' && path == '/v1/pair') {
-        await _handlePair(request);
-      } else if (request.method == 'POST' && path == '/v1/text') {
-        await _handleText(request);
-      } else if (request.method == 'POST' && path == '/v1/file') {
-        await _handleFile(request);
-      } else if (request.method == 'GET' && path == '/v1/ping') {
-        final peer = _authenticate(request);
-        if (peer == null) {
-          await _jsonResponse(request, HttpStatus.unauthorized, {
-            'error': 'unauthorized',
-          });
-        } else {
-          await _jsonResponse(request, HttpStatus.ok, {'ok': true});
-        }
-      } else {
-        await _jsonResponse(request, HttpStatus.notFound, {
-          'error': 'not_found',
-        });
-      }
-    } on _RequestFailure catch (error) {
-      await _safeJsonResponse(request, error.statusCode, {
-        'error': error.message,
-      });
+      await _route(request);
+    } on RequestFailure catch (error) {
+      await _sendError(request, error.statusCode, error.code);
     } on Object {
-      await _safeJsonResponse(request, HttpStatus.internalServerError, {
-        'error': 'internal_error',
-      });
-    }
-  }
-
-  Future<void> _handleWebPage(HttpRequest request) async {
-    final response = request.response;
-    response.statusCode = HttpStatus.ok;
-    response.headers.contentType = ContentType.html;
-    response.headers.set('cache-control', 'no-store');
-    response.headers.set('x-content-type-options', 'nosniff');
-    response.headers.set('referrer-policy', 'no-referrer');
-    response.headers.set(
-      'content-security-policy',
-      "default-src 'self'; style-src 'unsafe-inline'; "
-          "script-src 'unsafe-inline'; connect-src 'self'; "
-          "img-src 'self' blob: data:",
-    );
-    response.write(webPortalPage);
-    await response.close();
-  }
-
-  Future<void> _handleWebPair(HttpRequest request) async {
-    final host =
-        request.connectionInfo?.remoteAddress.address ?? 'unknown-address';
-    if (!_allowPairAttempt('web:$host')) {
-      throw const _RequestFailure(
-        HttpStatus.tooManyRequests,
-        'too_many_attempts',
+      await _sendError(
+        request,
+        HttpStatus.internalServerError,
+        'internal_error',
       );
     }
-    final body = await _readJson(request, maximumBytes: 16 * 1024);
-    final key = _requiredString(body, 'key', maximumLength: 128);
-    final id = _requiredString(body, 'id', maximumLength: 128);
-    final name = _requiredString(body, 'name', maximumLength: 80);
-    if (!constantTimeEquals(key, _webPairKeyProvider())) {
-      throw const _RequestFailure(HttpStatus.forbidden, 'invalid_qr');
-    }
-
-    _pruneWebSessions();
-    if (_webSessions.length >= 16) {
-      final oldest = _webSessions.entries.reduce(
-        (left, right) =>
-            left.value.lastSeen.isBefore(right.value.lastSeen) ? left : right,
-      );
-      _webSessions.remove(oldest.key);
-    }
-
-    final token = randomToken();
-    _webSessions[tokenHash(token)] = _WebSession(
-      id: id,
-      name: name,
-      host: host,
-      lastSeen: DateTime.now(),
-    );
-    onWebClientsChanged?.call();
-    await _jsonResponse(request, HttpStatus.ok, {
-      'ok': true,
-      'token': token,
-      'name': _identityProvider().name,
-    });
   }
 
-  Future<void> _handleWebInfo(HttpRequest request) async {
-    _requireWebSession(request);
-    final identity = _identityProvider();
-    await _jsonResponse(request, HttpStatus.ok, {
-      'signature': NetworkConstants.signature,
-      'name': identity.name,
-      'platform': identity.platform,
-    });
-  }
+  Future<void> _route(HttpRequest request) async {
+    final route = request.uri.path;
+    rejectForeignOrigin(request, browserAllowed: !route.startsWith('/v1/'));
 
-  Future<void> _handleWebItems(HttpRequest request) async {
-    _requireWebSession(request);
-    await _jsonResponse(request, HttpStatus.ok, {
-      'items': _webShares.map((item) => item.toPublicJson()).toList(),
-    });
-  }
-
-  Future<void> _handleWebText(HttpRequest request) async {
-    final session = _requireWebSession(request);
-    final body = await _readJson(
-      request,
-      maximumBytes: NetworkConstants.maximumTextCharacters * 6 + 1024,
-    );
-    final text = _requiredString(
-      body,
-      'text',
-      maximumLength: NetworkConstants.maximumTextCharacters,
-    );
-    final item = TransferItem(
-      id: randomId(),
-      kind: TransferKind.text,
-      direction: TransferDirection.received,
-      peerId: 'web:${session.id}',
-      peerName: session.name,
-      createdAt: DateTime.now(),
-      text: text,
-    );
-    onTransferReceived?.call(item);
-    await _jsonResponse(request, HttpStatus.ok, {'ok': true, 'id': item.id});
-  }
-
-  Future<void> _handleWebUpload(HttpRequest request) async {
-    final session = _requireWebSession(request);
-    final item = await _receiveFile(
-      request,
-      peerId: 'web:${session.id}',
-      peerName: session.name,
-      requireContentLength: false,
-    );
-    onTransferReceived?.call(item);
-    await _jsonResponse(request, HttpStatus.ok, {
-      'ok': true,
-      'id': item.id,
-      'fileName': item.fileName,
-    });
-  }
-
-  Future<void> _handleWebDownload(HttpRequest request) async {
-    _requireWebSession(request);
-    final id = request.uri.pathSegments.last;
-    WebShareItem? item;
-    for (final candidate in _webShares) {
-      if (candidate.id == id) {
-        item = candidate;
-        break;
+    if (route.startsWith('/web/download/')) {
+      if (request.method == 'GET' || request.method == 'HEAD') {
+        return _handleTicketDownload(request);
       }
     }
-    if (item == null ||
-        item.kind != WebShareKind.file ||
-        item.filePath == null) {
-      throw const _RequestFailure(HttpStatus.notFound, 'file_not_found');
+    if (route.startsWith('/web/api/file/') && request.method == 'GET') {
+      return _handleWebDownload(request);
     }
-    final file = File(item.filePath!);
-    if (!await file.exists()) {
-      throw const _RequestFailure(HttpStatus.notFound, 'file_not_found');
-    }
-
-    final response = request.response;
-    response.statusCode = HttpStatus.ok;
-    response.headers.contentType = ContentType.parse(
-      item.mimeType ?? 'application/octet-stream',
-    );
-    response.contentLength = await file.length();
-    response.headers.set('cache-control', 'no-store');
-    response.headers.set(
-      'content-disposition',
-      "attachment; filename*=UTF-8''${Uri.encodeComponent(item.fileName!)}",
-    );
-    await response.addStream(file.openRead());
-    await response.close();
+    return switch ('${request.method} $route') {
+      'GET /v1/info' => _handleInfo(request),
+      'GET /v1/ping' => _handlePing(request),
+      'POST /v1/pair' => _handlePair(request),
+      'POST /v1/verify' => _handleVerify(request),
+      'POST /v1/text' => _handleText(request),
+      'POST /v1/file' => _handleFile(request),
+      'GET /' || 'GET /web' => _handleAsset(request, '/'),
+      'GET /web/app.js' || 'GET /web/style.css' => _handleAsset(request, route),
+      'GET /favicon.ico' => _handleFavicon(request),
+      'POST /web/api/pair' => _handleWebPair(request),
+      'GET /web/api/info' => _handleWebInfo(request),
+      'GET /web/api/items' => _handleWebItems(request),
+      'POST /web/api/text' => _handleWebText(request),
+      'POST /web/api/upload' => _handleWebUpload(request),
+      'POST /web/api/ticket' => _handleWebTicket(request),
+      _ => throw const RequestFailure(HttpStatus.notFound, 'not_found'),
+    };
   }
 
-  Future<void> _handleInfo(HttpRequest request) async {
+  Future<void> _sendError(HttpRequest request, int statusCode, String code) {
+    return sendJson(request, {'error': code}, statusCode: statusCode).then(
+      (_) {},
+      onError: (Object _) {
+        // The peer may have disconnected, or a download was already underway.
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Native device API
+
+  Future<void> _handleInfo(HttpRequest request) {
     final identity = _identityProvider();
-    await _jsonResponse(request, HttpStatus.ok, {
+    return sendJson(request, {
       'signature': NetworkConstants.signature,
       'id': identity.id,
       'name': identity.name,
@@ -365,314 +268,339 @@ class TransferServer {
     });
   }
 
+  Future<void> _handlePing(HttpRequest request) {
+    _requirePeer(request);
+    return sendJson(request, {'ok': true});
+  }
+
   Future<void> _handlePair(HttpRequest request) async {
-    final host =
-        request.connectionInfo?.remoteAddress.address ?? 'unknown-address';
-    if (!_allowPairAttempt(host)) {
-      throw const _RequestFailure(
+    final host = remoteAddress(request);
+    if (_pairingGuard.isLocked) {
+      throw const RequestFailure(HttpStatus.tooManyRequests, 'pairing_locked');
+    }
+    if (!_pairingGuard.allow(host)) {
+      throw const RequestFailure(
         HttpStatus.tooManyRequests,
         'too_many_attempts',
       );
     }
 
-    final body = await _readJson(request, maximumBytes: 16 * 1024);
-    final peerId = _requiredString(body, 'id', maximumLength: 128);
-    final peerName = _requiredString(body, 'name', maximumLength: 80);
-    final peerPlatform = _requiredString(body, 'platform', maximumLength: 32);
-    final code = _requiredString(body, 'code', maximumLength: 4);
-    final peerPort = (body['port'] as num?)?.toInt() ?? 0;
-    if (peerPort < 1 || peerPort > 65535) {
-      throw const _RequestFailure(HttpStatus.badRequest, 'invalid_port');
+    final body = await readJson(request, maximumBytes: _maximumJsonBytes);
+    final peerId = requiredString(body, 'id', maximumLength: 128);
+    final peerName = requiredString(body, 'name', maximumLength: 80);
+    final peerPlatform = requiredString(body, 'platform', maximumLength: 32);
+    final code = requiredString(body, 'code', maximumLength: 4);
+    final peerPort = body['port'];
+    if (peerPort is! int || peerPort < 1 || peerPort > 65535) {
+      throw const RequestFailure(HttpStatus.badRequest, 'invalid_port');
     }
-    if (peerId == _identityProvider().id) {
-      throw const _RequestFailure(HttpStatus.badRequest, 'self_pairing');
+    final identity = _identityProvider();
+    if (peerId == identity.id) {
+      throw const RequestFailure(HttpStatus.badRequest, 'self_pairing');
     }
     if (!constantTimeEquals(code, _pairCodeProvider())) {
-      throw const _RequestFailure(HttpStatus.forbidden, 'invalid_code');
+      if (_pairingGuard.recordFailure()) onPairingLocked?.call();
+      throw const RequestFailure(HttpStatus.forbidden, 'invalid_code');
     }
+    _pairingGuard.reset();
 
     final token = randomToken();
     final previous = _pairStore.get(peerId);
-    final updated = PairRecord(
-      peerId: peerId,
-      peerName: peerName,
-      peerPlatform: peerPlatform,
-      lastHost: host,
-      lastPort: peerPort,
-      outgoingToken: previous?.outgoingToken,
-      incomingTokenHash: tokenHash(token),
+    await _pairStore.put(
+      PairRecord(
+        peerId: peerId,
+        peerName: peerName,
+        peerPlatform: peerPlatform,
+        lastHost: host,
+        lastPort: peerPort,
+        outgoingToken: previous?.outgoingToken,
+        incomingTokenHash: tokenHash(token),
+        supportsVerify: previous?.supportsVerify ?? false,
+      ),
     );
-    await _pairStore.put(updated);
     onPairChanged?.call();
 
-    final identity = _identityProvider();
-    await _jsonResponse(request, HttpStatus.ok, {
+    await sendJson(request, {
       'token': token,
       'id': identity.id,
       'name': identity.name,
       'platform': identity.platform,
+      'verify': true,
     });
   }
 
-  Future<void> _handleText(HttpRequest request) async {
-    final peer = _authenticate(request);
-    if (peer == null) {
-      throw const _RequestFailure(HttpStatus.unauthorized, 'unauthorized');
+  /// Mutual check before a transfer; see [peerProof].
+  ///
+  /// The client learns that this really is the paired device, that its token is
+  /// still valid and that the batch fits, all before sending content.
+  Future<void> _handleVerify(HttpRequest request) async {
+    final record = _pairStore.get(request.headers.value('x-device-id') ?? '');
+    final expectedHash = record?.incomingTokenHash;
+    final body = await readJson(request, maximumBytes: _maximumJsonBytes);
+    final nonce = requiredString(body, 'nonce', maximumLength: 128);
+    final address = requiredString(body, 'address', maximumLength: 255);
+    final proof = requiredString(body, 'proof', maximumLength: 128);
+    if (expectedHash == null || nonce.length < 16) {
+      throw RequestFailure.unauthorized;
     }
-    final body = await _readJson(
-      request,
-      maximumBytes: NetworkConstants.maximumTextCharacters * 6 + 1024,
+    String proofFor(PeerProofRole role) => peerProof(
+      tokenHash: expectedHash,
+      role: role,
+      nonce: nonce,
+      address: address,
     );
-    final text = _requiredString(
-      body,
-      'text',
-      maximumLength: NetworkConstants.maximumTextCharacters,
+    if (!constantTimeEquals(proof, proofFor(PeerProofRole.client))) {
+      throw RequestFailure.unauthorized;
+    }
+    if (!await _isOwnAddress(address, request)) {
+      throw const RequestFailure(HttpStatus.conflict, 'address_mismatch');
+    }
+
+    final bytes = body['bytes'];
+    if (bytes is int && bytes > 0) await _ensureSpace(bytes);
+    await sendJson(request, {
+      'ok': true,
+      'proof': proofFor(PeerProofRole.server),
+    });
+  }
+
+  Future<bool> _isOwnAddress(String address, HttpRequest request) async {
+    // Emulators and port forwards reach us through a loopback connection and
+    // legitimately use an address this machine does not know.
+    if (request.connectionInfo?.remoteAddress.isLoopback == true) return true;
+    final interfaces = await NetworkInterface.list(
+      type: InternetAddressType.IPv4,
+      includeLoopback: true,
     );
-    final item = TransferItem(
-      id: randomId(),
-      kind: TransferKind.text,
-      direction: TransferDirection.received,
-      peerId: peer.peerId,
-      peerName: peer.peerName,
-      createdAt: DateTime.now(),
-      text: text,
-    );
-    onTransferReceived?.call(item);
-    await _jsonResponse(request, HttpStatus.ok, {'ok': true, 'id': item.id});
+    return interfaces
+        .expand((interface) => interface.addresses)
+        .any((own) => own.address == address);
+  }
+
+  Future<void> _ensureSpace(int bytes) async {
+    try {
+      await _storage.ensureSpace(bytes);
+    } on FileSystemException catch (error) {
+      if (!isDiskFull(error)) return;
+      throw const RequestFailure(
+        HttpStatus.insufficientStorage,
+        'insufficient_storage',
+      );
+    }
+  }
+
+  Future<void> _handleText(HttpRequest request) async {
+    final peer = _requirePeer(request);
+    await _receiveText(request, peerId: peer.peerId, peerName: peer.peerName);
   }
 
   Future<void> _handleFile(HttpRequest request) async {
-    final peer = _authenticate(request);
-    if (peer == null) {
-      throw const _RequestFailure(HttpStatus.unauthorized, 'unauthorized');
-    }
-    final item = await _receiveFile(
+    final peer = _requirePeer(request);
+    await _receiveFile(
       request,
       peerId: peer.peerId,
       peerName: peer.peerName,
       requireContentLength: true,
     );
+  }
+
+  PairRecord _requirePeer(HttpRequest request) {
+    final token = bearerToken(request);
+    final record = _pairStore.get(request.headers.value('x-device-id') ?? '');
+    final expected = record?.incomingTokenHash;
+    if (token == null ||
+        record == null ||
+        expected == null ||
+        !constantTimeEquals(tokenHash(token), expected)) {
+      throw RequestFailure.unauthorized;
+    }
+    return record;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Shared by both APIs
+
+  Future<void> _receiveText(
+    HttpRequest request, {
+    required String peerId,
+    required String peerName,
+  }) async {
+    final body = await readJson(request, maximumBytes: _maximumTextBytes);
+    final item = TransferItem(
+      id: randomId(),
+      kind: TransferKind.text,
+      direction: TransferDirection.received,
+      peerId: peerId,
+      peerName: peerName,
+      createdAt: DateTime.now(),
+      text: requiredString(
+        body,
+        'text',
+        maximumLength: NetworkConstants.maximumTextCharacters,
+      ),
+    );
     onTransferReceived?.call(item);
-    await _jsonResponse(request, HttpStatus.ok, {
+    await sendJson(request, {'ok': true, 'id': item.id});
+  }
+
+  Future<void> _receiveFile(
+    HttpRequest request, {
+    required String peerId,
+    required String peerName,
+    required bool requireContentLength,
+  }) async {
+    final item = await _receiver.receive(
+      request,
+      peerId: peerId,
+      peerName: peerName,
+      requireContentLength: requireContentLength,
+    );
+    onTransferReceived?.call(item);
+    await sendJson(request, {
       'ok': true,
       'id': item.id,
       'fileName': item.fileName,
     });
   }
 
-  Future<TransferItem> _receiveFile(
-    HttpRequest request, {
-    required String peerId,
-    required String peerName,
-    required bool requireContentLength,
-  }) async {
-    final contentLength = request.contentLength;
-    if ((requireContentLength && contentLength < 0) ||
-        contentLength > NetworkConstants.maximumFileBytes) {
-      throw const _RequestFailure(
-        HttpStatus.requestEntityTooLarge,
-        'invalid_file_size',
-      );
-    }
-    final encodedName = request.headers.value('x-file-name-b64');
-    if (encodedName == null || encodedName.length > 1024) {
-      throw const _RequestFailure(HttpStatus.badRequest, 'missing_file_name');
-    }
-    final batchId = request.headers.value('x-transfer-batch-id');
-    if (batchId != null && (batchId.isEmpty || batchId.length > 128)) {
-      throw const _RequestFailure(HttpStatus.badRequest, 'invalid_batch_id');
-    }
+  // ---------------------------------------------------------------------------
+  // Browser page and API
 
-    String fileName;
-    try {
-      fileName = utf8.decode(
-        base64Url.decode(base64Url.normalize(encodedName)),
-      );
-    } on Object {
-      throw const _RequestFailure(HttpStatus.badRequest, 'invalid_file_name');
+  Future<void> _handleAsset(HttpRequest request, String key) async {
+    final asset = webAssets[key];
+    if (asset == null) {
+      throw const RequestFailure(HttpStatus.notFound, 'not_found');
     }
-
-    final output = await _storage.createUniqueFile(fileName);
-    var written = 0;
-    final sink = output.openWrite();
-    try {
-      await for (final chunk in request) {
-        written += chunk.length;
-        if (written > NetworkConstants.maximumFileBytes) {
-          throw const _RequestFailure(
-            HttpStatus.requestEntityTooLarge,
-            'file_too_large',
-          );
-        }
-        sink.add(chunk);
-      }
-      await sink.flush();
-      await sink.close();
-    } on Object {
-      try {
-        await sink.close();
-      } on Object {
-        // The stream may already be closed after a filesystem failure.
-      }
-      if (await output.exists()) await output.delete();
-      rethrow;
-    }
-
-    if (contentLength >= 0 && written != contentLength) {
-      if (await output.exists()) await output.delete();
-      throw const _RequestFailure(HttpStatus.badRequest, 'incomplete_file');
-    }
-
-    return TransferItem(
-      id: randomId(),
-      kind: TransferKind.file,
-      direction: TransferDirection.received,
-      peerId: peerId,
-      peerName: peerName,
-      createdAt: DateTime.now(),
-      fileName: output.uri.pathSegments.last,
-      filePath: output.path,
-      mimeType:
-          request.headers.contentType?.mimeType ??
-          lookupMimeType(output.path) ??
-          'application/octet-stream',
-      size: written,
-      batchId: batchId,
-    );
-  }
-
-  PairRecord? _authenticate(HttpRequest request) {
-    final peerId = request.headers.value('x-device-id');
-    final authorization = request.headers.value(
-      HttpHeaders.authorizationHeader,
-    );
-    if (peerId == null ||
-        authorization == null ||
-        !authorization.startsWith('Bearer ')) {
-      return null;
-    }
-    final record = _pairStore.get(peerId);
-    final expected = record?.incomingTokenHash;
-    if (record == null || expected == null) return null;
-    final actual = tokenHash(authorization.substring(7));
-    return constantTimeEquals(actual, expected) ? record : null;
-  }
-
-  _WebSession _requireWebSession(HttpRequest request) {
-    final authorization = request.headers.value(
-      HttpHeaders.authorizationHeader,
-    );
-    if (authorization == null || !authorization.startsWith('Bearer ')) {
-      throw const _RequestFailure(HttpStatus.unauthorized, 'unauthorized');
-    }
-    final hash = tokenHash(authorization.substring(7));
-    final session = _webSessions[hash];
-    final clientId = request.headers.value('x-web-client-id');
-    if (session == null || clientId == null || clientId != session.id) {
-      throw const _RequestFailure(HttpStatus.unauthorized, 'unauthorized');
-    }
-    session
-      ..host = request.connectionInfo?.remoteAddress.address ?? session.host
-      ..lastSeen = DateTime.now();
-    onWebClientsChanged?.call();
-    return session;
-  }
-
-  void _pruneWebSessions() {
-    final cutoff = DateTime.now().subtract(const Duration(hours: 12));
-    _webSessions.removeWhere((_, session) => session.lastSeen.isBefore(cutoff));
-  }
-
-  bool _allowPairAttempt(String key) {
-    final now = DateTime.now();
-    final cutoff = now.subtract(const Duration(minutes: 1));
-    final attempts = _pairAttempts.putIfAbsent(key, () => []);
-    attempts.removeWhere((time) => time.isBefore(cutoff));
-    if (attempts.length >= 6) return false;
-    attempts.add(now);
-    return true;
-  }
-
-  Future<Map<String, Object?>> _readJson(
-    HttpRequest request, {
-    required int maximumBytes,
-  }) async {
-    var length = 0;
-    final builder = BytesBuilder(copy: false);
-    await for (final chunk in request) {
-      length += chunk.length;
-      if (length > maximumBytes) {
-        throw const _RequestFailure(
-          HttpStatus.requestEntityTooLarge,
-          'body_too_large',
-        );
-      }
-      builder.add(chunk);
-    }
-    try {
-      return Map<String, Object?>.from(
-        jsonDecode(utf8.decode(builder.takeBytes())) as Map,
-      );
-    } on Object {
-      throw const _RequestFailure(HttpStatus.badRequest, 'invalid_json');
-    }
-  }
-
-  String _requiredString(
-    Map<String, Object?> values,
-    String key, {
-    required int maximumLength,
-  }) {
-    final value = values[key];
-    if (value is! String || value.isEmpty || value.length > maximumLength) {
-      throw _RequestFailure(HttpStatus.badRequest, 'invalid_$key');
-    }
-    return value;
-  }
-
-  Future<void> _jsonResponse(
-    HttpRequest request,
-    int statusCode,
-    Map<String, Object?> body,
-  ) async {
     final response = request.response;
-    response.headers.contentType ??= ContentType.json;
-    response.statusCode = statusCode;
+    response.headers.contentType = ContentType.parse(asset.contentType);
     response.headers.set('cache-control', 'no-store');
-    response.write(jsonEncode(body));
+    response.headers.set('x-content-type-options', 'nosniff');
+    response.headers.set('referrer-policy', 'no-referrer');
+    response.headers.set(
+      'content-security-policy',
+      "default-src 'none'; style-src 'self'; script-src 'self'; "
+          "connect-src 'self'; img-src 'self' blob: data:; "
+          "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    );
+    response.write(asset.content);
     await response.close();
   }
 
-  Future<void> _safeJsonResponse(
-    HttpRequest request,
-    int statusCode,
-    Map<String, Object?> body,
-  ) async {
-    try {
-      await _jsonResponse(request, statusCode, body);
-    } on Object {
-      // The peer may have disconnected before an error could be returned.
-    }
+  Future<void> _handleFavicon(HttpRequest request) {
+    request.response.statusCode = HttpStatus.noContent;
+    return request.response.close();
   }
-}
 
-class _WebSession {
-  _WebSession({
-    required this.id,
-    required this.name,
-    required this.host,
-    required this.lastSeen,
-  });
+  Future<void> _handleWebPair(HttpRequest request) async {
+    final host = remoteAddress(request);
+    if (!_pairingGuard.allow('web:$host')) {
+      throw const RequestFailure(
+        HttpStatus.tooManyRequests,
+        'too_many_attempts',
+      );
+    }
+    final body = await readJson(request, maximumBytes: _maximumJsonBytes);
+    final key = requiredString(body, 'key', maximumLength: 128);
+    final id = requiredString(body, 'id', maximumLength: 128);
+    final name = requiredString(body, 'name', maximumLength: 80);
+    if (!constantTimeEquals(key, _webPairKeyProvider())) {
+      throw const RequestFailure(HttpStatus.forbidden, 'invalid_qr');
+    }
+    final token = _web.open(id: id, name: name, host: host);
+    onWebClientsChanged?.call();
+    await sendJson(request, {
+      'ok': true,
+      'token': token,
+      'name': _identityProvider().name,
+    });
+  }
 
-  final String id;
-  final String name;
-  String host;
-  DateTime lastSeen;
-}
+  Future<void> _handleWebInfo(HttpRequest request) {
+    _requireWebSession(request);
+    final identity = _identityProvider();
+    return sendJson(request, {
+      'signature': NetworkConstants.signature,
+      'name': identity.name,
+      'platform': identity.platform,
+    });
+  }
 
-class _RequestFailure implements Exception {
-  const _RequestFailure(this.statusCode, this.message);
+  Future<void> _handleWebItems(HttpRequest request) {
+    _requireWebSession(request);
+    return sendJson(request, {
+      'items': _webShares.map((item) => item.toPublicJson()).toList(),
+    });
+  }
 
-  final int statusCode;
-  final String message;
+  Future<void> _handleWebText(HttpRequest request) {
+    final session = _requireWebSession(request);
+    return _receiveText(
+      request,
+      peerId: 'web:${session.id}',
+      peerName: session.name,
+    );
+  }
+
+  Future<void> _handleWebUpload(HttpRequest request) {
+    final session = _requireWebSession(request);
+    return _receiveFile(
+      request,
+      peerId: 'web:${session.id}',
+      peerName: session.name,
+      requireContentLength: false,
+    );
+  }
+
+  Future<void> _handleWebTicket(HttpRequest request) async {
+    _requireWebSession(request);
+    final body = await readJson(request, maximumBytes: _maximumJsonBytes);
+    final share = _fileShare(requiredString(body, 'id', maximumLength: 128));
+    await sendJson(request, {
+      'url': '/web/download/${_web.issueTicket(share.id)}',
+    });
+  }
+
+  Future<void> _handleWebDownload(HttpRequest request) {
+    _requireWebSession(request);
+    return _sendShare(request, _fileShare(request.uri.pathSegments.last));
+  }
+
+  Future<void> _handleTicketDownload(HttpRequest request) {
+    final id = _web.shareIdForTicket(request.uri.pathSegments.last);
+    if (id == null) throw RequestFailure.unauthorized;
+    return _sendShare(request, _fileShare(id));
+  }
+
+  WebShareItem _fileShare(String id) {
+    for (final item in _webShares) {
+      if (item.id == id && item.kind == WebShareKind.file) return item;
+    }
+    throw const RequestFailure(HttpStatus.notFound, 'file_not_found');
+  }
+
+  Future<void> _sendShare(HttpRequest request, WebShareItem share) async {
+    final file = File(share.filePath!);
+    if (!await file.exists()) {
+      throw const RequestFailure(HttpStatus.notFound, 'file_not_found');
+    }
+    await sendFileDownload(
+      request,
+      file: file,
+      fileName: share.fileName!,
+      mimeType: share.mimeType ?? 'application/octet-stream',
+    );
+  }
+
+  WebSession _requireWebSession(HttpRequest request) {
+    final token = bearerToken(request);
+    final clientId = request.headers.value('x-web-client-id');
+    final session = token == null || clientId == null
+        ? null
+        : _web.find(token: token, clientId: clientId);
+    if (session == null) throw RequestFailure.unauthorized;
+    if (_web.touch(session, remoteAddress(request))) {
+      onWebClientsChanged?.call();
+    }
+    return session;
+  }
 }
